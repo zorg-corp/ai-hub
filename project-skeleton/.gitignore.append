@@ -1,0 +1,3 @@
+# Claude Code: локальные настройки и операционная папка агентов
+.claude/settings.local.json
+.claude/workspace/

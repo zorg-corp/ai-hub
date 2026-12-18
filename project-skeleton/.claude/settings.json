@@ -1,0 +1,38 @@
+{
+  "extraKnownMarketplaces": {
+    "ai-hub": {
+      "source": {
+        "source": "directory",
+        "path": "<HUB_PATH>"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "core-workflow@ai-hub": true,
+    "time-tracking@ai-hub": false,
+    "symfony-ddd@ai-hub": false,
+    "go-stack@ai-hub": false,
+    "frontend-ts@ai-hub": false
+  },
+  "subagentModels": {
+    "core-workflow:architect": "opus",
+    "core-workflow:reviewer": "opus",
+    "core-workflow:coder": "sonnet",
+    "core-workflow:tester": "sonnet",
+    "symfony-ddd:security-reviewer": "opus",
+    "go-stack:security-reviewer": "opus",
+    "frontend-ts:security-reviewer": "opus"
+  },
+  "permissions": {
+    "allow": [
+      "Read(docs/**)",
+      "Read(.claude/**)"
+    ],
+    "deny": [
+      "Read(.env*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(rm -rf:*)"
+    ]
+  }
+}

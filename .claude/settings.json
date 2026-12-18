@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(claude plugin validate:*)",
+      "Bash(chmod +x:*)"
+    ],
+    "deny": [
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(rm -rf:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"./plugins/core-workflow/hooks/block-spaces-in-paths.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

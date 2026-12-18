@@ -1,0 +1,33 @@
+{
+  "name": "ai-hub",
+  "description": "Центральный маркетплейс переиспользуемых плагинов, агентов и скиллов",
+  "owner": {
+    "name": "Core Team"
+  },
+  "plugins": [
+    {
+      "name": "core-workflow",
+      "source": "./plugins/core-workflow",
+      "description": "Базовый пайплайн агентов (architect, coder, tester, reviewer) и контракт путей",
+      "defaultEnabled": true
+    },
+    {
+      "name": "time-tracking",
+      "source": "./plugins/time-tracking",
+      "description": "Автоматический учет чистых рабочих интервалов и аналитика спринтов",
+      "defaultEnabled": false
+    },
+    {
+      "name": "go-stack",
+      "source": "./plugins/go-stack",
+      "description": "Стандарты разработки, concurrency, микросервисные паттерны и аудит безопасности для Go",
+      "defaultEnabled": false
+    },
+    {
+      "name": "symfony-ddd",
+      "source": "./plugins/symfony-ddd",
+      "description": "Стандарты DDD/CQRS, паттерны Doctrine ORM, правила качества PHP и аудит безопасности для Symfony",
+      "defaultEnabled": false
+    }
+  ]
+}

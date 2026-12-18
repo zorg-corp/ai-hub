@@ -1,0 +1,95 @@
+# ai-hub
+
+Центральный репозиторий переиспользуемых плагинов, субагентов, скиллов и шаблонов инициализации проектов для **Claude Code** (с поддержкой совместимости с **Cursor**).
+
+## Архитектура
+
+Система разделена на 3 слоя по принципу **«Механизм в плагинах — Политика и контекст в репозитории»**:
+
+1. **Ядро (`plugins/core-workflow`)** — универсальный конвейер разработки (`architect` → `coder` → `tester` → `reviewer`), управление очередями задач, отчетами, ADR и защита от сбоев.
+2. **Стековые и процессные расширения (`plugins/*`)** — подключаются опционально под стек или задачи проекта (`symfony-ddd`, `go-stack`, `frontend-ts`, `time-tracking`).
+3. **Проект (`project-skeleton/`)** — локальные `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` и `.claude/rules/*.md` конкретного репозитория. Локальные правила проекта всегда имеют высший приоритет.
+
+---
+
+## Быстрый старт: подключение нового проекта
+
+Из корня `ai-hub` запустите скрипт инициализации, указав путь к целевому репозиторию и нужные плагины:
+
+```bash
+# PHP / Symfony проект с учетом времени
+./bin/init-project.sh ../my-symfony-app --stack=symfony --time-tracking
+
+# Go-сервис или CLI-утилита
+./bin/init-project.sh ../my-go-service --stack=go
+
+# Фронтенд-приложение (Angular / Vue / React / TS)
+./bin/init-project.sh ../my-frontend-app --stack=frontend
+
+# Монорепозиторий с несколькими стеками
+./bin/init-project.sh ../fullstack-repo --stack=go,frontend --time-tracking
+```
+
+### Что сделает `init-project.sh`:
+1. Создаст `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` (с подключением маркетплейса `ai-hub` и маршрутизацией моделей `subagentModels`) и `.claude/rules/workspace-paths.md`.
+2. Создаст директории `docs/adr/` и `docs/audits/`.
+3. Добавит `.claude/workspace/` и `.claude/settings.local.json` в `.gitignore`.
+4. Установит `git pre-commit` хук для блокировки пробелов в именах файлов.
+
+После запуска скрипта заполните стек, команды тестов/линтеров и карту модулей (`app_id`) в `AGENTS.md` и `.claude/rules/workspace-paths.md` целевого проекта, затем откройте проект через `claude` и подтвердите доверие папке (*Trust folder*).
+
+---
+
+## Состав плагинов
+
+### 1. `core-workflow` (включен по умолчанию)
+Базовый пайплайн разработки и контракт рабочего пространства.
+
+* **Агенты (`@core-workflow:<role>`):**
+  * `architect` — проектирование, аудиты, ADR и декомпозиция задач (строго после утверждения отчета-плана пользователем; без прав на изменение исходного кода).
+  * `coder` — реализация задач в рамках скоупа, актуализация документации и самопроверка (без права на `git commit`/`push` и временные тесты).
+  * `tester` — покрытие закрытого списка `test_cases` (бюджет 3–6 кейсов) и прогон тестов.
+  * `reviewer` — глубокое архитектурное и код-ревью диффа, проверка гигиены тестов и документации.
+* **Команды и скиллы (`/core-workflow:<skill>`):**
+  * `/core-workflow:create-task [--quick] <описание>` — проектирование и нарезка задач (стандартный режим через отчет-план или `--quick` для точечного фидбека).
+  * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла `coder` → `tester` → `reviewer` с обработкой возвратов.
+  * `/core-workflow:code-review [ветка | файл]` — ручное глубокое ревью текущего `git diff` перед коммитом.
+  * `/core-workflow:adr-writer <название>` — создание записи об архитектурном решении в `docs/adr/`.
+  * `/core-workflow:docs-sync [модуль]` — проверка и актуализация `docs/` при изменении контрактов или схемы БД.
+  * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` и перенос в `.claude/workspace/archive/YYYY-MM_<sprint-id>/`.
+* **Фоновые справочники (подключаются автоматически):** `workspace-paths`, `work-queue`, `task-reports`.
+* **Хуки безопасности:** блокировка зависающих интерактивных CLI-команд (`PreToolUse: Bash`) и пробелов в путях создаваемых файлов (`PreToolUse: Write|Edit`).
+
+### 2. `time-tracking` (опционально)
+* **Хук `PostToolUse`:** автоматически записывает чистые рабочие интервалы (`work_intervals`, `duration_min`, `intervals_count`) в YAML-шапку файла задачи при смене статуса `in_progress` ↔ `review`/`blocked`/`done`.
+* **Команда `/time-tracking:sprint-stats [sprint-id]`:** выводит сводную таблицу затрат времени по ролям и задачам для активного или архивного спринта.
+
+### 3. `symfony-ddd` (опционально, `--stack=symfony`)
+* **Агент:** `@symfony-ddd:security-reviewer` (аудит IDOR, Voters, SQLi/DQLi, DTO и секретов).
+* **Скиллы:** `symfony-architecture` (слои DDD/CQRS), `doctrine-patterns` (Entity, защита от N+1, миграции), `php-quality` (строгий PHP 8.x, гигиена отладки).
+
+### 4. `go-stack` (опционально, `--stack=go`)
+* **Агент:** `@go-stack:security-reviewer` (аудит SQLi, SSRF, утечек секретов, ресурсов и гонок).
+* **Скиллы:** `go-idioms` (ошибки, `context.Context`, интерфейсы у потребителя, table-driven тесты), `go-concurrency` (`errgroup`, жизненный цикл горутин, graceful shutdown), `go-microservices` (контракты, идемпотентность, Transactional Outbox).
+
+### 5. `frontend-ts` (опционально, `--stack=frontend`)
+* **Агент:** `@frontend-ts:security-reviewer` (аудит XSS, санитизации, хранения токенов, утечек в бандл).
+* **Скиллы:** `frontend-architecture` (декомпозиция UI/логики, изоляция модулей, очистка эффектов), `ts-quality` (строгий TypeScript без `any`), `api-integration` (слой API, состояния загрузки/ошибок, защита от гонок).
+
+---
+
+## Обслуживание и развитие `ai-hub`
+
+1. **Single Source of Truth:**
+   * Дефолтные пути и перечисления меняются только в `plugins/core-workflow/skills/workspace-paths/SKILL.md`.
+   * Шаблоны артефактов меняются только в `plugins/core-workflow/templates/*.md`.
+2. **Версионирование и синхронизация манифестов:**
+   * При изменении файлов внутри любого плагина обязательно поднимайте `version` одновременно в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`.
+3. **Валидация перед коммитом:**
+   ```bash
+   claude plugin validate .
+   ```
+4. **Локальное тестирование правок без кэша:**
+   ```bash
+   claude --plugin-dir ./plugins/core-workflow
+   ```
