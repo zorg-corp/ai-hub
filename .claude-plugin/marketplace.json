@@ -28,6 +28,11 @@
       "source": "./plugins/symfony-ddd",
       "description": "Стандарты DDD/CQRS, паттерны Doctrine ORM, правила качества PHP и аудит безопасности для Symfony",
       "defaultEnabled": false
+    },
+    {
+      "name": "ml-engineering",
+      "source": "./plugins/ml-engineering",
+      "description": "ML Engineering workflow for ranking, matching systems, PySpark ETL, MLflow experiments, and Docker Compose environments"
     }
   ]
 }

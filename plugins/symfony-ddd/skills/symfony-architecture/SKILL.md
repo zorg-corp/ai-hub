@@ -3,6 +3,8 @@ name: symfony-architecture
 description: Стандарты слоистой архитектуры DDD/CQRS, разделение Command/Query, DTO и границы модулей в Symfony-проектах.
 ---
 
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+
 # Архитектура DDD и CQRS в Symfony
 
 Применяй эти соглашения при проектировании и написании кода в Symfony, если в локальных `AGENTS.md` / `CLAUDE.md` или `.claude/rules/*.md` проекта не заданы иные правила.

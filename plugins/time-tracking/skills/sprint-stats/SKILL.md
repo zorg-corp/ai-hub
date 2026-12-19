@@ -5,6 +5,8 @@ argument-hint: "[sprint-id]"
 disable-model-invocation: true
 ---
 
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+
 # Аналитика времени спринта (Sprint Stats)
 
 Запусти скрипт подсчета статистики по задачам указанного спринта (`$ARGUMENTS`):

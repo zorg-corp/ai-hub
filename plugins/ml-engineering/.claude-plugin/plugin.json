@@ -1,0 +1,17 @@
+{
+  "name": "ml-engineering",
+  "version": "0.1.1",
+  "description": "ML Engineering workflow for ranking, matching systems, PySpark ETL, MLflow experiments, and Docker Compose environments",
+  "author": {
+    "name": "Nikolay Safonov"
+  },
+  "keywords": [
+    "ml",
+    "ranking",
+    "matching",
+    "pyspark",
+    "mlflow",
+    "catboost",
+    "docker"
+  ]
+}

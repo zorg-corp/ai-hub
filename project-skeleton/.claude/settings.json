@@ -12,7 +12,8 @@
     "time-tracking@ai-hub": false,
     "symfony-ddd@ai-hub": false,
     "go-stack@ai-hub": false,
-    "frontend-ts@ai-hub": false
+    "frontend-ts@ai-hub": false,
+    "ml-engineering@ai-hub": false
   },
   "subagentModels": {
     "core-workflow:architect": "opus",
@@ -21,7 +22,10 @@
     "core-workflow:tester": "sonnet",
     "symfony-ddd:security-reviewer": "opus",
     "go-stack:security-reviewer": "opus",
-    "frontend-ts:security-reviewer": "opus"
+    "frontend-ts:security-reviewer": "opus",
+    "ml-engineering:ml-infra-architect": "opus",
+    "ml-engineering:ml-ranking-scientist": "opus",
+    "ml-engineering:ml-data-engineer": "sonnet"
   },
   "permissions": {
     "allow": [
@@ -29,7 +33,9 @@
       "Read(.claude/**)"
     ],
     "deny": [
-      "Read(.env*)",
+      "Read(.env)",
+      "Read(.env.local)",
+      "Read(.env.*.local)",
       "Bash(git commit:*)",
       "Bash(git push:*)",
       "Bash(rm -rf:*)"

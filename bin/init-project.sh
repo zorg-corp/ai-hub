@@ -7,8 +7,8 @@ usage() {
   $0 <путь-к-проекту> [имя-проекта] [опции]
 
 Опции:
-  --stack=<список>    Стековые плагины через запятую: symfony, go, frontend
-                      (например: --stack=symfony или --stack=go,frontend)
+  --stack=<список>    Стековые плагины через запятую: symfony, go, frontend, ml
+                      (например: --stack=symfony или --stack=ml)
   --time-tracking     Включить плагин учета времени (time-tracking@ai-hub)
   -h, --help          Показать эту справку
 
@@ -138,6 +138,9 @@ stack_map = {
     "angular": "frontend-ts@ai-hub",
     "vue": "frontend-ts@ai-hub",
     "react": "frontend-ts@ai-hub",
+    "ml": "ml-engineering@ai-hub",
+    "ml-engineering": "ml-engineering@ai-hub",
+    "python": "ml-engineering@ai-hub",
 }
 
 if stacks_raw:
@@ -147,7 +150,7 @@ if stacks_raw:
             continue
         plugin_key = stack_map.get(key)
         if not plugin_key:
-            print(f"  [WARN] Неизвестный стек \"{key}\" (допустимы: symfony, go, frontend)")
+            print(f"  [WARN] Неизвестный стек \"{key}\" (допустимы: symfony, go, frontend, ml)")
             continue
         enabled[plugin_key] = True
 
