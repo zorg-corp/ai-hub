@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_SLUG="zorg-corp/ai-hub"
 REPO_REF="${AI_HUB_REF:-main}"
-RAW_BASE_URL="https://githubusercontent.com{REPO_SLUG}/${REPO_REF}"
+RAW_BASE_URL="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_REF}"
 
 TARGET_DIR=""
 STACKS=""
@@ -17,6 +17,10 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --stack)
+      if [[ $# -lt 2 || "$2" == -* ]]; then
+        echo "Error: --stack requires a value" >&2
+        exit 1
+      fi
       STACKS="$2"
       shift 2
       ;;
