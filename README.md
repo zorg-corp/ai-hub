@@ -154,16 +154,10 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 
 ## Обслуживание и развитие `ai-hub`
 
-1. **Single Source of Truth:**
-   * Дефолтные пути и перечисления меняются только в `plugins/core-workflow/skills/workspace-paths/SKILL.md`.
-   * Шаблоны артефактов меняются только в `plugins/core-workflow/templates/*.md`.
-2. **Версионирование и синхронизация манифестов:**
-   * При изменении файлов внутри любого плагина обязательно поднимайте `version` одновременно в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`.
-3. **Валидация перед коммитом:**
-   ```bash
-   claude plugin validate .
-   ```
-4. **Локальное тестирование правок без кэша:**
-   ```bash
-   claude --plugin-dir ./plugins/core-workflow
-   ```
+* **Синхронизация и валидация перед коммитом:**
+  ```bash
+  ./bin/sync-plugins.sh
+  ```
+  Скрипт синхронизирует общие правила (`shared-rules/`), проверяет маркетплейс и все плагины через `claude plugin validate`, сверяет равенство версий в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`, а также проверяет права `+x` у скриптов хуков.
+
+  Переносит активные задачи, отчёты и архив спринтов в `.ai-workspace/`, обновляя `.gitignore`, `.claude/settings.json` и `.claude/rules/workspace-paths.md`.

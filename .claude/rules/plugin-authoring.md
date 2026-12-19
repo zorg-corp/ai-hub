@@ -23,17 +23,18 @@ paths:
    * Обязательные поля frontmatter: `name` (без префикса плагина) и `description`.
    * Не фиксируй жесткие имена моделей в YAML-шапке (используй наследование модели сессии для совместимости с Claude Code и Cursor).
    * Запрещены поля `hooks`, `mcpServers` и `permissionMode` в frontmatter плагинного агента (игнорируются Claude Code).
-   * Если агент не должен править код (`architect`, `reviewer`, `security-reviewer`), указывать `disallowedTools: Write, Edit`.
+   * Если агент не должен править исходный код, но записывает артефакты (задачи, отчёты, ADR — как `architect` и `reviewer`), `Write` и `Edit` оставляются доступными, а запрет на правку исходного кода задаётся правилом в теле агента. `disallowedTools: Write, Edit` ставится только агентам строго без записи файлов (например, `security-reviewer`, если он возвращает отчёт только в ответ).
 
 4. **Скиллы (`skills/<name>/SKILL.md`):**
    * Имя папки `<name>` должно точно совпадать с полем `name` в YAML-шапке.
    * Для относительных путей к скриптам и шаблонам внутри плагина используй `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}`.
    * Фоновые справочники помечать флагом `user-invocable: false`.
-   * Тяжелые оркестраторы и команды с побочными эффектами (`run-task`, `archive-sprint`, `sprint-stats`) помечать флагом `disable-model-invocation: true`.
+   * Команды, запускающие интерактивный Gate перед записью (`create-task`) или тяжёлую статистику (`sprint-stats`), помечать флагом `disable-model-invocation: true`. Оркестраторы (`run-task`, `run-sprint`, `archive-sprint`) оставляются доступными для вызова по фразе пользователя и вложенного делегирования.
 
 5. **Скрипты хуков (`hooks/*.sh`, `hooks/*.py`):**
    * Все исполняемые скрипты должны иметь права на запуск (`chmod +x`) и возвращать валидный JSON с `hookSpecificOutput`.
+   * После любых изменений в компонентах плагина запускай `./bin/sync-plugins.sh` для синхронизации общих правил и проверки манифестов, версий и прав на хуки.
 
-6. **Актуализация `README.md` и `bin/init-project.sh`:**
-   * При добавлении или удалении плагина, субагента, публичной команды (`/plugin:skill`) или изменении флагов `bin/init-project.sh` обязательно обнови соответствующие разделы в корневом `README.md`.
+6. **Актуализация `README.md` и `bin/`:**
+   * При добавлении или удалении плагина, субагента, публичной команды (`/plugin:skill`) или изменении флагов `bin/init-project.sh` и `bin/migrate-workspace.sh` обязательно обнови соответствующие разделы в корневом `README.md`.
    * При добавлении нового стекового плагина с агентом `security-reviewer` не забудь добавить его в `subagentModels` файла `project-skeleton/.claude/settings.json` и в словарь `stack_map` скрипта `bin/init-project.sh`.
