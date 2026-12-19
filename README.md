@@ -112,7 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
   * `reviewer` — глубокое архитектурное и код-ревью диффа, проверка гигиены тестов и документации.
 * **Команды и скиллы (`/core-workflow:<skill>`):**
   * `/core-workflow:create-task [--quick] <описание>` — проектирование и нарезка задач (стандартный режим через отчет-план или `--quick` для точечного фидбека).
-  * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла `coder` → `tester` → `reviewer` с обработкой возвратов.
+  * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла coder → tester → reviewer с обработкой возвратов и автообновлением сводного отчёта спринта (`.claude/workspace/reports/<sprint-id>/sprint-report.md`) при закрытии очереди задач.
   * `/core-workflow:systematic-debugging [описание бага]` — протокол пошагового поиска первопричины багов и падений тестов без хаотичных правок.
   * `/core-workflow:code-review [ветка | файл]` — ручное глубокое ревью текущего `git diff` перед коммитом.
   * `/core-workflow:adr-writer <название>` — создание записи об архитектурном решении в `docs/adr/`.
