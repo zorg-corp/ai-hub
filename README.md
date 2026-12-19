@@ -18,6 +18,16 @@
 curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh |  bash -s -- --stack=go --time-tracking
 ```
 
+### Указать набор модулей:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- \
+  --stack=go \
+  --modules="api-gateway,order-service,billing-service" \
+  --client="api-gateway" \
+  --time-tracking
+```
+
 ### Варианты инициализации:
 * `--stack=symfony --time-tracking` PHP / Symfony проект с учетом времени
 * `--stack=go` Go-сервис или CLI-утилита
@@ -25,20 +35,20 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 * `--stack=go,frontend --time-tracking` Монорепозиторий с несколькими стеками
 * `--stack=ml` ML / RecSys проект с трекингом экспериментов
 
-### Локальный запуск:
+### Локальная инициализации:
 
-Из корня `ai-hub` запустите скрипт инициализации, указав путь к целевому репозиторию и нужные плагины:
+Из корня `ai-hub` запустите скрипт, указав путь к проекту, стек и список сервисов:
 ```bash
-./bin/init-project.sh ../my-go-service --stack=go --time-tracking
+./bin/init-project.sh ../my-service --stack=go --modules="api-gateway,order-service,billing-service" --client="api-gateway" --time-tracking
 ```
 
 ### Что сделает `init-project.sh`:
-1. Создаст `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` (с подключением маркетплейса `ai-hub` и маршрутизацией моделей `subagentModels`) и `.claude/rules/workspace-paths.md`.
-2. Создаст директории `docs/adr/` и `docs/audits/`.
-3. Добавит `.claude/workspace/` и `.claude/settings.local.json` в `.gitignore`.
-4. Установит `git pre-commit` хук для блокировки пробелов в именах файлов.
+1. Развернет `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` и `.claude/rules/workspace-paths.md`, подставив название репозитория, команды сборки/проверки, список модулей и клиентские приложения.
+2. Сгенерирует навигационный индекс `docs/index.md` вместо пустых директорий.
+3. Пополнит `.gitignore` служебными путями Claude Code, переменными окружения (сохраняя `.env.example`) и артефактами выбранного стека (`bin/`, `vendor/`, `node_modules/` и др.).
+4. Настроит `git pre-commit` хук, блокирующий имена файлов с пробелами.
 
-После запуска скрипта заполните стек, команды тестов/линтеров и карту модулей (`app_id`) в `AGENTS.md` и `.claude/rules/workspace-paths.md` целевого проекта, затем откройте проект через `claude` и подтвердите доверие папке (*Trust folder*).
+Если флаги `--stack`, `--modules` и `--client` переданы при запуске, базовая конфигурация заполняется автоматически — вручную при необходимости дописываются только детали инфраструктуры и назначение модулей. После инициализации откройте проект через `claude` и подтвердите доверие папке (*Trust folder*).
 
 ---
 
