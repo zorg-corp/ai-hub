@@ -1,6 +1,54 @@
-# ai-hub
+# Ai-hub
 
-Центральный репозиторий переиспользуемых плагинов, субагентов, скиллов и шаблонов инициализации проектов для **Claude Code** (с поддержкой совместимости с **Cursor**).
+Центральный репозиторий переиспользуемых плагинов, субагентов, скиллов и шаблонов инициализации проектов для **Claude Code** (с поддержкой совместимости с **Cursor**). Превращает хаотичную генерацию кода в детерминированный, проверяемый и воспроизводимый конвейер с разделением ответственности ролей, изоляцией контекста и контролем качества.
+
+## Конвейер разработки (SDLC Pipeline)
+
+```text
+[Задача / Идея]
+       │
+       ▼
+┌─────────────────┐     1. План, аудит, ADR и нарезка задач
+│   @architect    │ ──► (строго до изменения исходного кода)
+└────────┬────────┘
+         │  [Утверждение человеком]
+         ▼
+┌─────────────────┐     2. Реализация строго в рамках скоупа
+│     @coder      │ ──► + актуализация docs/
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐     3. Покрытие закрытого списка test_cases
+│     @tester     │ ──► (бюджет 3–6 кейсов) и прогон тестов
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐     4. Глубокое ревью диффа + @security-reviewer
+│    @reviewer    │ ──► (возврат на доработку при changes_requested)
+└────────┬────────┘
+         │
+         ▼
+[Ручной Git Commit / Merge Request] ──► [Архивация спринта + метрики времени]
+```
+
+## Структура репозитория
+
+```text
+ai-hub/
+├── bin/
+│   └── init-project.sh          # CLI-инициализатор: разворачивает конфиги, .gitignore и git-хуки
+├── plugins/
+│   ├── core-workflow/           # Ядро: конвейер ролей, очереди задач, отчёты, ADR и хуки безопасности
+│   ├── go-stack/                # Профиль Go: идиомы, concurrency, микросервисы, security-reviewer
+│   ├── symfony-ddd/             # Профиль PHP/Symfony: DDD/CQRS, Doctrine (защита от N+1), security-reviewer
+│   ├── frontend-ts/             # Профиль Frontend: архитектура UI, строгий TS, API-слой, security-reviewer
+│   ├── ml-engineering/          # Профиль ML: ClickHouse/Spark/MLflow, защита от data leakage, эксперименты
+│   └── time-tracking/           # Автоматический учёт чистого времени по интервалам статусов задач
+├── project-skeleton/            # Шаблоны AGENTS.md, CLAUDE.md, settings.json и правил для целевого проекта
+├── shared-rules/                # Общие базовые соглашения и стандарты качества
+├── .claude-plugin/              # Манифесты совместимости с Claude Code
+└── .cursor-plugin/              # Манифесты совместимости с Cursor
+```
 
 ## Архитектура
 
@@ -15,7 +63,7 @@
 ## Быстрый старт: подключение нового проекта
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh |  bash -s -- --stack=go --time-tracking
+curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- --stack=go --time-tracking
 ```
 
 ### Указать набор модулей:
@@ -35,7 +83,7 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 * `--stack=go,frontend --time-tracking` Монорепозиторий с несколькими стеками
 * `--stack=ml` ML / RecSys проект с трекингом экспериментов
 
-### Локальная инициализации:
+### Локальная инициализация:
 
 Из корня `ai-hub` запустите скрипт, указав путь к проекту, стек и список сервисов:
 ```bash
@@ -89,17 +137,17 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 * **Агент:** `@frontend-ts:security-reviewer` (аудит XSS, санитизации, хранения токенов, утечек в бандл).
 * **Скиллы:** `frontend-architecture` (декомпозиция UI/логики, изоляция модулей, очистка эффектов), `ts-quality` (строгий TypeScript без `any`), `api-integration` (слой API, состояния загрузки/ошибок, защита от гонок).
 
-### 6. ml-engineering (опционально, `--stack=ml`)
+### 6. `ml-engineering` (опционально, `--stack=ml`)
 
 Пайплайн для задач машинного обучения, ранжирования (Learning to Rank / RecSys), инженерии признаков и управления ML-инфраструктурой.
 
-- **Агенты (`@ml-engineering:<role>`):**
-  - `ml-infra-architect` — проектирование и проверка Docker-инфраструктуры, сервисов хранения/вычислений (ClickHouse, Spark, MLflow, Qdrant/векторные БД) и воспроизводимости окружения.
-  - `ml-data-engineer` — генерация синтетических данных, проектирование ETL/ELT-пайплайнов, feature engineering (PySpark, SQL) и контроль качества/утечек данных (data leakage).
-  - `ml-ranking-scientist` — постановка ML-экспериментов, обучение и тюнинг моделей (CatBoost, LightGBM, XGBoost), выбор метрик ранжирования (NDCG, MAP, MRR) и трекинг в MLflow.
-- **Команды и скиллы (`/ml-engineering:<skill>`):**
-  - `/ml-engineering:ml-env-up` — поднятие и проверка работоспособности локального ML-стенда и инфраструктурных контейнеров.
-  - `/ml-engineering:ml-experiment` — запуск воспроизводимого цикла эксперимента (подготовка фичей → обучение → валидация → логирование артефактов в MLflow).
+* **Агенты (`@ml-engineering:<role>`):**
+  * `ml-infra-architect` — проектирование и проверка Docker-инфраструктуры, сервисов хранения/вычислений (ClickHouse, Spark, MLflow, Qdrant/векторные БД) и воспроизводимости окружения.
+  * `ml-data-engineer` — генерация синтетических данных, проектирование ETL/ELT-пайплайнов, feature engineering (PySpark, SQL) и контроль качества/утечек данных (data leakage).
+  * `ml-ranking-scientist` — постановка ML-экспериментов, обучение и тюнинг моделей (CatBoost, LightGBM, XGBoost), выбор метрик ранжирования (NDCG, MAP, MRR) и трекинг в MLflow.
+* **Команды и скиллы (`/ml-engineering:<skill>`):**
+  * `/ml-engineering:ml-env-up` — поднятие и проверка работоспособности локального ML-стенда и инфраструктурных контейнеров.
+  * `/ml-engineering:ml-experiment` — запуск воспроизводимого цикла эксперимента (подготовка фичей → обучение → валидация → логирование артефактов в MLflow).
 
 ---
 
