@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "description": "Стандарты разработки, concurrency, микросервисные паттерны и аудит безопасности для Go-проектов",
   "author": {
-    "name": "Core Team"
+    "name": "Nikolay Safonov"
   }
 }

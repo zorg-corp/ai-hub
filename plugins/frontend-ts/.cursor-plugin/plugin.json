@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Стандарты компонентной архитектуры, строгий TypeScript, работа с API/состоянием и клиентский аудит безопасности",
   "author": {
-    "name": "Core Team"
+    "name": "Nikolay Safonov"
   },
   "skills": "./skills/",
   "agents": "./agents/"
