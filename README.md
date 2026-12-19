@@ -7,7 +7,7 @@
 Система разделена на 3 слоя по принципу **«Механизм в плагинах — Политика и контекст в репозитории»**:
 
 1. **Ядро (`plugins/core-workflow`)** — универсальный конвейер разработки (`architect` → `coder` → `tester` → `reviewer`), управление очередями задач, отчетами, ADR и защита от сбоев.
-2. **Стековые и процессные расширения (`plugins/*`)** — подключаются опционально под стек или задачи проекта (`symfony-ddd`, `go-stack`, `frontend-ts`, `time-tracking`).
+2. **Стековые и процессные расширения (`plugins/*`)** — подключаются опционально под стек или задачи проекта (`symfony-ddd`, `go-stack`, `frontend-ts`, `ml-engineering`, `time-tracking`).
 3. **Проект (`project-skeleton/`)** — локальные `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` и `.claude/rules/*.md` конкретного репозитория. Локальные правила проекта всегда имеют высший приоритет.
 
 ---
@@ -28,6 +28,9 @@
 
 # Монорепозиторий с несколькими стеками
 ./bin/init-project.sh ../fullstack-repo --stack=go,frontend --time-tracking
+
+# ML / RecSys проект с трекингом экспериментов
+./bin/init-project.sh ../my-ml-service --stack=ml
 ```
 
 ### Что сделает `init-project.sh`:
@@ -76,6 +79,18 @@
 ### 5. `frontend-ts` (опционально, `--stack=frontend`)
 * **Агент:** `@frontend-ts:security-reviewer` (аудит XSS, санитизации, хранения токенов, утечек в бандл).
 * **Скиллы:** `frontend-architecture` (декомпозиция UI/логики, изоляция модулей, очистка эффектов), `ts-quality` (строгий TypeScript без `any`), `api-integration` (слой API, состояния загрузки/ошибок, защита от гонок).
+
+### 6. ml-engineering (опционально, `--stack=ml`)
+
+Пайплайн для задач машинного обучения, ранжирования (Learning to Rank / RecSys), инженерии признаков и управления ML-инфраструктурой.
+
+- **Агенты (`@ml-engineering:<role>`):**
+  - `ml-infra-architect` — проектирование и проверка Docker-инфраструктуры, сервисов хранения/вычислений (ClickHouse, Spark, MLflow, Qdrant/векторные БД) и воспроизводимости окружения.
+  - `ml-data-engineer` — генерация синтетических данных, проектирование ETL/ELT-пайплайнов, feature engineering (PySpark, SQL) и контроль качества/утечек данных (data leakage).
+  - `ml-ranking-scientist` — постановка ML-экспериментов, обучение и тюнинг моделей (CatBoost, LightGBM, XGBoost), выбор метрик ранжирования (NDCG, MAP, MRR) и трекинг в MLflow.
+- **Команды и скиллы (`/ml-engineering:<skill>`):**
+  - `/ml-engineering:ml-env-up` — поднятие и проверка работоспособности локального ML-стенда и инфраструктурных контейнеров.
+  - `/ml-engineering:ml-experiment` — запуск воспроизводимого цикла эксперимента (подготовка фичей → обучение → валидация → логирование артефактов в MLflow).
 
 ---
 
