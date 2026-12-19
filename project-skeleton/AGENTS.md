@@ -19,7 +19,9 @@
 ## Рабочий процесс и команды (`core-workflow`)
 Проект использует базовый конвейер ролей (`architect`, `coder`, `tester`, `reviewer`) и единый контракт путей (`core-workflow:workspace-paths` + локальный `.claude/rules/workspace-paths.md`):
 * **Постановка задач:** `/core-workflow:create-task` (только после согласования плана с пользователем)
-* **Запуск задачи по пайплайну:** `/core-workflow:run-task` (`coder` → `tester` → `reviewer`)
+* **Запуск одной задачи по пайплайну:** `/core-workflow:run-task` (`coder` → `tester` → `reviewer`)
+* **Пакетный прогон очереди спринта:** `/core-workflow:run-sprint` (последовательный запуск задач спринта через `run-task`)
+* **Сводка состояния спринта:** `/core-workflow:sprint-status` (прогресс, блокеры и следующий шаг без правки файлов)
 * **Фиксация архитектурных решений:** `/core-workflow:adr-writer` (в `docs/adr/`)
 * **Актуализация документации:** `/core-workflow:docs-sync` (обязательна при изменении публичных контрактов и схемы БД)
 * **Закрытие и архивация спринта:** `/core-workflow:archive-sprint`
