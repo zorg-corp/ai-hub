@@ -1,13 +1,27 @@
 {
+  "subagentModels": {
+    "plugin-reviewer": "opus"
+  },
   "permissions": {
     "allow": [
       "Bash(claude plugin validate:*)",
-      "Bash(chmod +x:*)"
+      "Bash(chmod +x:*)",
+      "Bash(./bin/sync-plugins.sh)",
+      "Bash(git status)",
+      "Bash(git status -s)",
+      "Bash(git diff)",
+      "Bash(git diff --stat)",
+      "Bash(git diff --cached)",
+      "Bash(git --no-pager status -s)",
+      "Bash(git --no-pager diff)",
+      "Bash(git --no-pager diff --cached)"
     ],
     "deny": [
       "Bash(git commit:*)",
       "Bash(git push:*)",
-      "Bash(rm -rf:*)"
+      "Bash(rm -rf:*)",
+      "Bash(git diff --output:*)",
+      "Bash(git --no-pager diff --output:*)"
     ]
   },
   "hooks": {

@@ -8,27 +8,38 @@
     {
       "name": "core-workflow",
       "source": "./plugins/core-workflow",
-      "description": "Базовый пайплайн агентов (architect, coder, tester, reviewer) и контракт путей"
+      "description": "Базовый пайплайн агентов (architect, coder, tester, reviewer) и контракт путей",
+      "defaultEnabled": true
     },
     {
       "name": "time-tracking",
       "source": "./plugins/time-tracking",
-      "description": "Автоматический учет чистых рабочих интервалов и аналитика спринтов"
+      "description": "Автоматический учет чистых рабочих интервалов и аналитика спринтов",
+      "defaultEnabled": false
     },
     {
       "name": "symfony-ddd",
       "source": "./plugins/symfony-ddd",
-      "description": "Стандарты DDD/CQRS, паттерны Doctrine ORM, правила качества PHP и аудит безопасности для Symfony"
+      "description": "Стандарты DDD/CQRS, паттерны Doctrine ORM, правила качества PHP и аудит безопасности для Symfony",
+      "defaultEnabled": false
     },
     {
       "name": "go-stack",
       "source": "./plugins/go-stack",
-      "description": "Стандарты разработки, concurrency, микросервисные паттерны и аудит безопасности для Go"
+      "description": "Стандарты разработки, concurrency, микросервисные паттерны и аудит безопасности для Go",
+      "defaultEnabled": false
     },
     {
       "name": "frontend-ts",
       "source": "./plugins/frontend-ts",
-      "description": "Стандарты компонентной архитектуры, строгий TypeScript, работа с API и клиентский аудит безопасности"
+      "description": "Стандарты компонентной архитектуры, строгий TypeScript, работа с API и клиентский аудит безопасности",
+      "defaultEnabled": false
+    },
+    {
+      "name": "ml-engineering",
+      "source": "./plugins/ml-engineering",
+      "description": "ML Engineering workflow for ranking, matching systems, PySpark ETL, MLflow experiments, and Docker Compose environments",
+      "defaultEnabled": false
     }
   ]
 }
