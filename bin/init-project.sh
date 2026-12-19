@@ -1,201 +1,158 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage() {
-  cat <<EOF
-Использование:
-  $0 <путь-к-проекту> [имя-проекта] [опции]
+REPO_SLUG="zorg-corp/ai-hub"
+REPO_REF="${AI_HUB_REF:-main}"
+RAW_BASE_URL="https://githubusercontent.com{REPO_SLUG}/${REPO_REF}"
 
-Опции:
-  --stack=<список>    Стековые плагины через запятую: symfony, go, frontend, ml
-                      (например: --stack=symfony или --stack=ml)
-  --time-tracking     Включить плагин учета времени (time-tracking@ai-hub)
-  -h, --help          Показать эту справку
-
-Примеры:
-  $0 ../configurator --stack=symfony --time-tracking
-  $0 ../auth-worker --stack=go
-  $0 ../admin-spa --stack=frontend
-EOF
-}
-
-if [[ $# -lt 1 ]]; then
-  usage
-  exit 1
-fi
-
-TARGET_ARG=""
-PROJECT_NAME=""
+TARGET_DIR=""
 STACKS=""
-ENABLE_TIME_TRACKING="false"
+TIME_TRACKING="false"
+LOCAL_MODE="false"
 
-for arg in "$@"; do
-  case "$arg" in
-    -h|--help)
-      usage
-      exit 0
-      ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --stack=*)
-      STACKS="${arg#*=}"
+      STACKS="${1#*=}"
+      shift
+      ;;
+    --stack)
+      STACKS="$2"
+      shift 2
       ;;
     --time-tracking)
-      ENABLE_TIME_TRACKING="true"
+      TIME_TRACKING="true"
+      shift
+      ;;
+    --local)
+      LOCAL_MODE="true"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--time-tracking] [--local]"
+      exit 0
       ;;
     -*)
-      echo "Ошибка: неизвестный флаг '$arg'"
-      usage
+      echo "Unknown option: $1" >&2
       exit 1
       ;;
     *)
-      if [[ -z "$TARGET_ARG" ]]; then
-        TARGET_ARG="$arg"
-      elif [[ -z "$PROJECT_NAME" ]]; then
-        PROJECT_NAME="$arg"
-      else
-        echo "Ошибка: лишний позиционный аргумент '$arg'"
-        usage
-        exit 1
-      fi
+      TARGET_DIR="$1"
+      shift
       ;;
   esac
 done
 
-if [[ -z "$TARGET_ARG" ]]; then
-  usage
-  exit 1
-fi
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HUB_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-SKELETON_DIR="$HUB_DIR/project-skeleton"
-
-if [[ ! -d "$TARGET_ARG" ]]; then
-  echo "Ошибка: целевая директория не существует: $TARGET_ARG"
-  exit 1
-fi
-
-TARGET_DIR="$(cd "$TARGET_ARG" && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-$(basename "$TARGET_DIR")}"
-
-if [[ ! -d "$SKELETON_DIR" ]]; then
-  echo "Ошибка: не найдена директория шаблона $SKELETON_DIR"
-  exit 1
-fi
-
-echo "Инициализация проекта '$PROJECT_NAME' в $TARGET_DIR..."
-
-mkdir -p "$TARGET_DIR/.claude/rules"
-mkdir -p "$TARGET_DIR/docs/adr"
-mkdir -p "$TARGET_DIR/docs/audits"
-
-copy_with_replace() {
-  local src="$1"
-  local dst="$2"
-
-  if [[ -e "$dst" ]]; then
-    echo "  [SKIP] Файл уже существует: $dst"
-    return
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+HUB_ROOT=""
+if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH" ]]; then
+  CANDIDATE_ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+  if [[ -d "${CANDIDATE_ROOT}/project-skeleton" ]]; then
+    HUB_ROOT="$CANDIDATE_ROOT"
   fi
+fi
 
-  python3 -c '
-import sys
-src, dst, proj, hub = sys.argv[1:5]
-with open(src, "r", encoding="utf-8") as f:
-    content = f.read()
-content = content.replace("<PROJECT_NAME>", proj).replace("<HUB_PATH>", hub)
-with open(dst, "w", encoding="utf-8") as f:
-    f.write(content)
-' "$src" "$dst" "$PROJECT_NAME" "$HUB_DIR"
+if [[ "$LOCAL_MODE" == "true" && -z "$HUB_ROOT" ]]; then
+  echo "Error: --local requires running init-project.sh from a local ai-hub clone." >&2
+  exit 1
+fi
 
-  echo "  [OK]   Создан: $dst"
+if [[ -z "$TARGET_DIR" ]]; then
+  TARGET_DIR="."
+fi
+
+mkdir -p "$TARGET_DIR"
+TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
+
+fetch_file() {
+  local rel_path="$1"
+  local dest_path="${TARGET_DIR}/${rel_path}"
+  mkdir -p "$(dirname "$dest_path")"
+
+  if [[ -n "$HUB_ROOT" ]]; then
+    cp "${HUB_ROOT}/project-skeleton/${rel_path}" "$dest_path"
+  else
+    curl -fsSL "${RAW_BASE_URL}/project-skeleton/${rel_path}" -o "$dest_path"
+  fi
 }
 
-copy_with_replace "$SKELETON_DIR/AGENTS.md" "$TARGET_DIR/AGENTS.md"
-copy_with_replace "$SKELETON_DIR/CLAUDE.md" "$TARGET_DIR/CLAUDE.md"
-copy_with_replace "$SKELETON_DIR/.claude/rules/workspace-paths.md" "$TARGET_DIR/.claude/rules/workspace-paths.md"
+SKELETON_FILES=(
+  "AGENTS.md"
+  "CLAUDE.md"
+  ".claude/settings.json"
+  ".claude/rules/workspace-paths.md"
+)
 
-SETTINGS_DST="$TARGET_DIR/.claude/settings.json"
-if [[ -e "$SETTINGS_DST" ]]; then
-  echo "  [SKIP] Файл уже существует: $SETTINGS_DST"
-else
-  python3 -c '
-import sys, json
+for file in "${SKELETON_FILES[@]}"; do
+  fetch_file "$file"
+done
 
-src, dst, hub, stacks_raw, time_tracking = sys.argv[1:6]
-with open(src, "r", encoding="utf-8") as f:
-    raw = f.read().replace("<HUB_PATH>", hub)
+PLUGINS="core-workflow"
+if [[ -n "$STACKS" ]]; then
+  IFS=',' read -ra STACK_ARR <<< "$STACKS"
+  for s in "${STACK_ARR[@]}"; do
+    case "$(echo "$s" | xargs)" in
+      symfony)  PLUGINS="${PLUGINS},symfony-ddd" ;;
+      go)       PLUGINS="${PLUGINS},go-stack" ;;
+      frontend) PLUGINS="${PLUGINS},frontend-ts" ;;
+      ml)       PLUGINS="${PLUGINS},ml-engineering" ;;
+      "")       ;;
+      *)        echo "Warning: unknown stack '$s'" >&2 ;;
+    esac
+  done
+fi
 
-data = json.loads(raw)
-enabled = data.setdefault("enabledPlugins", {})
+if [[ "$TIME_TRACKING" == "true" ]]; then
+  PLUGINS="${PLUGINS},time-tracking"
+fi
 
-stack_map = {
-    "symfony": "symfony-ddd@ai-hub",
-    "php": "symfony-ddd@ai-hub",
-    "go": "go-stack@ai-hub",
-    "golang": "go-stack@ai-hub",
-    "frontend": "frontend-ts@ai-hub",
-    "ts": "frontend-ts@ai-hub",
-    "angular": "frontend-ts@ai-hub",
-    "vue": "frontend-ts@ai-hub",
-    "react": "frontend-ts@ai-hub",
-    "ml": "ml-engineering@ai-hub",
-    "ml-engineering": "ml-engineering@ai-hub",
-    "python": "ml-engineering@ai-hub",
-}
+python3 - <<'EOF' "${TARGET_DIR}/.claude/settings.json" "$LOCAL_MODE" "$HUB_ROOT" "$REPO_SLUG" "$PLUGINS"
+import json, sys
 
-if stacks_raw:
-    for item in stacks_raw.split(","):
-        key = item.strip().lower()
-        if not key:
-            continue
-        plugin_key = stack_map.get(key)
-        if not plugin_key:
-            print(f"  [WARN] Неизвестный стек \"{key}\" (допустимы: symfony, go, frontend, ml)")
-            continue
-        enabled[plugin_key] = True
+settings_path, local_mode, hub_root, repo_slug, plugins_csv = sys.argv[1:]
 
-if time_tracking == "true":
-    enabled["time-tracking@ai-hub"] = True
+with open(settings_path, "r", encoding="utf-8") as f:
+    data = json.load(f)
 
-with open(dst, "w", encoding="utf-8") as f:
-    json.dump(data, f, ensure_ascii=False, indent=2)
+if local_mode == "true":
+    data["extraKnownMarketplaces"]["ai-hub"]["source"] = {
+        "source": "directory",
+        "path": hub_root,
+    }
+else:
+    data["extraKnownMarketplaces"]["ai-hub"]["source"] = {
+        "source": "github",
+        "repo": repo_slug,
+    }
+
+plugins = [p.strip() for p in plugins_csv.split(",") if p.strip()]
+data["enabledPlugins"] = {f"{p}@ai-hub": True for p in plugins}
+
+with open(settings_path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
     f.write("\n")
-' "$SKELETON_DIR/.claude/settings.json" "$SETTINGS_DST" "$HUB_DIR" "$STACKS" "$ENABLE_TIME_TRACKING"
-  echo "  [OK]   Создан: $SETTINGS_DST (stacks: ${STACKS:-none}, time-tracking: $ENABLE_TIME_TRACKING)"
-fi
+EOF
 
-GITIGNORE_FILE="$TARGET_DIR/.gitignore"
+mkdir -p "${TARGET_DIR}/docs/adr" "${TARGET_DIR}/docs/audits"
+
+GITIGNORE_FILE="${TARGET_DIR}/.gitignore"
 touch "$GITIGNORE_FILE"
-if ! grep -Fq ".claude/workspace/" "$GITIGNORE_FILE"; then
-  echo "" >> "$GITIGNORE_FILE"
-  cat "$SKELETON_DIR/.gitignore.append" >> "$GITIGNORE_FILE"
-  echo "  [OK]   Обновлен: $GITIGNORE_FILE"
-else
-  echo "  [SKIP] Записи уже есть в: $GITIGNORE_FILE"
-fi
+for entry in ".claude/workspace/" ".claude/settings.local.json"; do
+  if ! grep -qxF "$entry" "$GITIGNORE_FILE"; then
+    echo "$entry" >> "$GITIGNORE_FILE"
+  fi
+done
 
-if [[ -d "$TARGET_DIR/.git" ]]; then
-  PRE_COMMIT="$TARGET_DIR/.git/hooks/pre-commit"
-  if [[ ! -e "$PRE_COMMIT" ]]; then
-    cat <<'HOOK' > "$PRE_COMMIT"
+if [[ -d "${TARGET_DIR}/.git" ]]; then
+  HOOK_FILE="${TARGET_DIR}/.git/hooks/pre-commit"
+  cat <<'HOOK' > "$HOOK_FILE"
 #!/usr/bin/env bash
-set -euo pipefail
-
-FILES_WITH_SPACES=$(git diff --cached --name-only --diff-filter=ACMR | grep ' ' || true)
-if [[ -n "$FILES_WITH_SPACES" ]]; then
-  echo "Ошибка: обнаружены пробелы в именах файлов, подготовленных к коммиту:" >&2
-  echo "$FILES_WITH_SPACES" | sed 's/^/  - /' >&2
+if git diff --cached --name-only | grep -q ' '; then
+  echo "Error: staged file paths contain spaces." >&2
   exit 1
 fi
 HOOK
-    chmod +x "$PRE_COMMIT"
-    echo "  [OK]   Установлен git pre-commit хук (защита от пробелов в именах файлов)"
-  else
-    echo "  [SKIP] Git pre-commit хук уже существует: $PRE_COMMIT"
-  fi
+  chmod +x "$HOOK_FILE"
 fi
 
-echo ""
-echo "Готово! Следующие шаги в $TARGET_DIR:"
-echo "  1. Заполните стек, команды и модули в AGENTS.md и .claude/rules/workspace-paths.md"
-echo "  2. Запустите 'claude' в папке проекта и подтвердите доверие к папке (Trust folder)"
+echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE})"

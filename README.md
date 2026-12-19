@@ -14,23 +14,22 @@
 
 ## Быстрый старт: подключение нового проекта
 
-Из корня `ai-hub` запустите скрипт инициализации, указав путь к целевому репозиторию и нужные плагины:
-
 ```bash
-# PHP / Symfony проект с учетом времени
-./bin/init-project.sh ../my-symfony-app --stack=symfony --time-tracking
+curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh |  bash -s -- --stack=go --time-tracking
+```
 
-# Go-сервис или CLI-утилита
-./bin/init-project.sh ../my-go-service --stack=go
+### Варианты инициализации:
+* `--stack=symfony --time-tracking` PHP / Symfony проект с учетом времени
+* `--stack=go` Go-сервис или CLI-утилита
+* `--stack=frontend` Фронтенд-приложение (Angular / Vue / React / TS)
+* `--stack=go,frontend --time-tracking` Монорепозиторий с несколькими стеками
+* `--stack=ml` ML / RecSys проект с трекингом экспериментов
 
-# Фронтенд-приложение (Angular / Vue / React / TS)
-./bin/init-project.sh ../my-frontend-app --stack=frontend
+### Локальный запуск:
 
-# Монорепозиторий с несколькими стеками
-./bin/init-project.sh ../fullstack-repo --stack=go,frontend --time-tracking
-
-# ML / RecSys проект с трекингом экспериментов
-./bin/init-project.sh ../my-ml-service --stack=ml
+Из корня `ai-hub` запустите скрипт инициализации, указав путь к целевому репозиторию и нужные плагины:
+```bash
+./bin/init-project.sh ../my-go-service --stack=go --time-tracking
 ```
 
 ### Что сделает `init-project.sh`:

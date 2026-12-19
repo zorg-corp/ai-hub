@@ -1,19 +1,11 @@
 {
   "extraKnownMarketplaces": {
     "ai-hub": {
-      "source": {
-        "source": "directory",
-        "path": "<HUB_PATH>"
-      }
+      "source": "__MARKETPLACE_SOURCE__"
     }
   },
   "enabledPlugins": {
-    "core-workflow@ai-hub": true,
-    "time-tracking@ai-hub": false,
-    "symfony-ddd@ai-hub": false,
-    "go-stack@ai-hub": false,
-    "frontend-ts@ai-hub": false,
-    "ml-engineering@ai-hub": false
+    "__ENABLED_PLUGINS__": true
   },
   "subagentModels": {
     "core-workflow:architect": "opus",
