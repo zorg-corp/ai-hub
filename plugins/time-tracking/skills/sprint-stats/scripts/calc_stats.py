@@ -5,6 +5,19 @@ import glob
 import re
 from collections import defaultdict
 
+def resolve_workspace_root() -> str:
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        ".claude/rules/workspace-paths.md",
+        os.path.abspath(os.path.join(script_dir, "..", "..", "core-workflow", "skills", "workspace-paths", "SKILL.md")),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as f:
+                m = re.search(r"`([^`\s]+)/tasks/<sprint-id>", f.read())
+                if m:
+                    return m.group(1)
+    return ".ai-workspace"
 
 def parse_task(path: str):
     with open(path, "r", encoding="utf-8") as f:
@@ -29,7 +42,7 @@ def parse_task(path: str):
 
 
 def find_task_files(sprint_arg: str):
-    base_ws = ".claude/workspace"
+    base_ws = resolve_workspace_root()
     if sprint_arg:
         active_dir = os.path.join(base_ws, "tasks", sprint_arg)
         if os.path.isdir(active_dir):

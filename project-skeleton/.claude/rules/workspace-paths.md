@@ -1,6 +1,6 @@
 # Project Workspace Specifics
 
-Базовые директории (`.claude/workspace/...`), формат архива, роли и статусы наследуются из `core-workflow:workspace-paths`.
+Базовые директории (`.ai-workspace/...`), формат архива, роли и статусы наследуются из `core-workflow:workspace-paths`.
 
 ## Активные модули проекта (`app_id`)
 <WORKSPACE_MODULES>

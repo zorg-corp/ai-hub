@@ -25,10 +25,9 @@
       "Write(docs/**)",
       "Edit(docs/**)",
       "Read(.claude/**)",
-      "Write(.claude/workspace/**)",
-      "Edit(.claude/workspace/**)",
-      "Write(**/.claude/workspace/**)",
-      "Edit(**/.claude/workspace/**)"
+      "Read(.ai-workspace/**)",
+      "Write(.ai-workspace/**)",
+      "Edit(.ai-workspace/**)"
     ],
     "deny": [
       "Read(.env)",

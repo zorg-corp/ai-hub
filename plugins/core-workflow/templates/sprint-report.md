@@ -37,5 +37,5 @@ updated_at: "YYYY-MM-DD HH:MM"
 ## 5. Статус и следующие шаги
 
 * Git-операции не выполнялись; изменения готовы к ручной проверке и коммиту.
-* Детальные отчеты по задачам: `.claude/workspace/reports/<sprint-id>/`.
+* Детальные отчеты по задачам: `<workspace-root>/reports/<sprint-id>/` (согласно `core-workflow:workspace-paths`).
 * Следующие шаги: <актуальные шаги: ADR, docs-sync, `/core-workflow:archive-sprint <sprint-id>`>.

@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+OLD_DIR=".claude/workspace"
+NEW_DIR=".ai-workspace"
+TARGET_DIR="${1:-.}"
+
+if [[ "$TARGET_DIR" == "-h" || "$TARGET_DIR" == "--help" ]]; then
+  echo "Usage: migrate-workspace.sh [target_dir]"
+  exit 0
+fi
+
+if [[ ! -d "$TARGET_DIR" ]]; then
+  echo "Error: target directory '$TARGET_DIR' does not exist." >&2
+  exit 1
+fi
+
+TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
+OLD_PATH="${TARGET_DIR}/${OLD_DIR}"
+NEW_PATH="${TARGET_DIR}/${NEW_DIR}"
+
+if [[ -d "$OLD_PATH" ]]; then
+  if [[ -d "$NEW_PATH" ]]; then
+    echo "Error: both '${OLD_DIR}' and '${NEW_DIR}' exist in '${TARGET_DIR}'. Merge manually before running." >&2
+    exit 1
+  fi
+  mv "$OLD_PATH" "$NEW_PATH"
+  echo "Moved: ${OLD_DIR} -> ${NEW_DIR}"
+elif [[ -d "$NEW_PATH" ]]; then
+  echo "Skip move: '${NEW_DIR}' already exists."
+else
+  echo "Note: neither '${OLD_DIR}' nor '${NEW_DIR}' found; updating project config files only."
+fi
+
+GITIGNORE_FILE="${TARGET_DIR}/.gitignore"
+if [[ -f "$GITIGNORE_FILE" ]]; then
+  python3 - "$GITIGNORE_FILE" "$OLD_DIR" "$NEW_DIR" <<'EOF'
+import sys
+
+path, old_dir, new_dir = sys.argv[1:]
+with open(path, "r", encoding="utf-8") as f:
+    lines = f.read().splitlines()
+
+updated = []
+has_new = False
+for line in lines:
+    if line.strip() in (old_dir, f"{old_dir}/"):
+        if not has_new:
+            updated.append(f"{new_dir}/")
+            has_new = True
+        continue
+    if line.strip() in (new_dir, f"{new_dir}/"):
+        has_new = True
+    updated.append(line)
+
+if not has_new:
+    updated.append(f"{new_dir}/")
+
+with open(path, "w", encoding="utf-8") as f:
+    f.write("\n".join(updated) + "\n")
+EOF
+  echo "Updated: .gitignore"
+fi
+
+for settings_rel in ".claude/settings.json" ".claude/settings.local.json"; do
+  SETTINGS_FILE="${TARGET_DIR}/${settings_rel}"
+  if [[ -f "$SETTINGS_FILE" ]]; then
+    python3 - "$SETTINGS_FILE" "$OLD_DIR" "$NEW_DIR" <<'EOF'
+import json, sys
+
+path, old_dir, new_dir = sys.argv[1:]
+with open(path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+perms = data.get("permissions", {})
+allow = perms.get("allow")
+if isinstance(allow, list):
+    new_allow = []
+    for item in allow:
+        replaced = item.replace(f"**/{old_dir}/**", f"{new_dir}/**").replace(f"{old_dir}/**", f"{new_dir}/**")
+        if replaced not in new_allow:
+            new_allow.append(replaced)
+    for required in (f"Read({new_dir}/**)", f"Write({new_dir}/**)", f"Edit({new_dir}/**)"):
+        if required not in new_allow:
+            new_allow.append(required)
+    perms["allow"] = new_allow
+
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+EOF
+    echo "Updated: ${settings_rel}"
+  fi
+done
+
+PATHS_RULE="${TARGET_DIR}/.claude/rules/workspace-paths.md"
+if [[ -f "$PATHS_RULE" ]]; then
+  python3 - "$PATHS_RULE" "$OLD_DIR" "$NEW_DIR" <<'EOF'
+import sys
+
+path, old_dir, new_dir = sys.argv[1:]
+with open(path, "r", encoding="utf-8") as f:
+    content = f.read()
+
+new_content = content.replace(old_dir, new_dir)
+if new_content != content:
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(new_content)
+    print("Updated: .claude/rules/workspace-paths.md")
+EOF
+fi
+
+echo "Workspace migration completed for ${TARGET_DIR}."

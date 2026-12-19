@@ -4,17 +4,17 @@ description: Базовый справочник путей артефактов
 user-invocable: false
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Справочник рабочего пространства (Defaults)
 
 Этот файл задает пути, перечисления и правила приоритета по умолчанию для всех агентов и скиллов плагина `core-workflow`.
 
 ## 1. Директории артефактов и документации
-* **Очереди задач (в `.gitignore`):** `.claude/workspace/tasks/<sprint-id>/<role>/<NNNN>-<slug>.md`
-* **Рабочие отчеты (в `.gitignore`):** `.claude/workspace/reports/<sprint-id>/<role>/<NNNN>-<slug>.md`
-* **Сводный отчет активного спринта (в `.gitignore`):** `.claude/workspace/reports/<sprint-id>/sprint-report.md`
-* **Архив завершенных спринтов (в `.gitignore`):** `.claude/workspace/archive/YYYY-MM_<sprint-id>/`
+* **Очереди задач (в `.gitignore`):** `.ai-workspace/tasks/<sprint-id>/<role>/<NNNN>-<slug>.md`
+* **Рабочие отчеты (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/<role>/<NNNN>-<slug>.md`
+* **Сводный отчет активного спринта (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/sprint-report.md`
+* **Архив завершенных спринтов (в `.gitignore`):** `.ai-workspace/archive/YYYY-MM_<sprint-id>/`
 * **Архитектурные аудиты (в Git):** `docs/audits/<role>/YYYY-MM-DD-<slug>.md`
 * **Индекс документации (в Git):** `docs/index.md`
 * **Архитектурные решения (в Git):** `docs/adr/<NNNN>-<slug>.md` (минимум 4 знака с ведущими нулями)

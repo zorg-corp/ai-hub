@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_SLUG="zorg-corp/ai-hub"
 REPO_REF="${AI_HUB_REF:-main}"
+WORKSPACE_DIR=".ai-workspace"
 
 TARGET_DIR=""
 STACKS=""
@@ -312,7 +313,7 @@ with open(settings_path, "w", encoding="utf-8") as f:
     f.write("\n")
 EOF
 
-for entry in ".claude/workspace/" ".claude/settings.local.json" ".env" ".env.*" "!.env.example"; do
+for entry in "${WORKSPACE_DIR}/" ".claude/settings.local.json" ".env" ".env.*" "!.env.example"; do
   append_gitignore "$entry"
 done
 
