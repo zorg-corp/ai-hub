@@ -3,7 +3,6 @@ set -euo pipefail
 
 REPO_SLUG="zorg-corp/ai-hub"
 REPO_REF="${AI_HUB_REF:-main}"
-RAW_BASE_URL="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_REF}"
 
 TARGET_DIR=""
 STACKS=""
@@ -14,6 +13,18 @@ LOCAL_MODE="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --ref=*)
+      REPO_REF="${1#*=}"
+      shift
+      ;;
+    --ref)
+      if [[ $# -lt 2 || "$2" == -* ]]; then
+        echo "Error: --ref requires a value" >&2
+        exit 1
+      fi
+      REPO_REF="$2"
+      shift 2
+      ;;
     --stack=*)
       STACKS="${1#*=}"
       shift
@@ -59,7 +70,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--local]"
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--local] [--ref=branch]"
       exit 0
       ;;
     -*)
@@ -72,6 +83,8 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+RAW_BASE_URL="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_REF}"
 
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 HUB_ROOT=""
