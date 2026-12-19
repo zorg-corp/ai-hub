@@ -3,15 +3,28 @@ set -euo pipefail
 
 REPO_SLUG="zorg-corp/ai-hub"
 REPO_REF="${AI_HUB_REF:-main}"
-RAW_BASE_URL="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_REF}"
 
 TARGET_DIR=""
 STACKS=""
+MODULES=""
+CLIENTS=""
 TIME_TRACKING="false"
 LOCAL_MODE="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --ref=*)
+      REPO_REF="${1#*=}"
+      shift
+      ;;
+    --ref)
+      if [[ $# -lt 2 || "$2" == -* ]]; then
+        echo "Error: --ref requires a value" >&2
+        exit 1
+      fi
+      REPO_REF="$2"
+      shift 2
+      ;;
     --stack=*)
       STACKS="${1#*=}"
       shift
@@ -24,6 +37,30 @@ while [[ $# -gt 0 ]]; do
       STACKS="$2"
       shift 2
       ;;
+    --modules=*)
+      MODULES="${1#*=}"
+      shift
+      ;;
+    --modules)
+      if [[ $# -lt 2 || "$2" == -* ]]; then
+        echo "Error: --modules requires a value" >&2
+        exit 1
+      fi
+      MODULES="$2"
+      shift 2
+      ;;
+    --client=*|--clients=*)
+      CLIENTS="${1#*=}"
+      shift
+      ;;
+    --client|--clients)
+      if [[ $# -lt 2 || "$2" == -* ]]; then
+        echo "Error: --client requires a value" >&2
+        exit 1
+      fi
+      CLIENTS="$2"
+      shift 2
+      ;;
     --time-tracking)
       TIME_TRACKING="true"
       shift
@@ -33,7 +70,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--time-tracking] [--local]"
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--local] [--ref=branch]"
       exit 0
       ;;
     -*)
@@ -46,6 +83,8 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+RAW_BASE_URL="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_REF}"
 
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 HUB_ROOT=""
@@ -67,6 +106,7 @@ fi
 
 mkdir -p "$TARGET_DIR"
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
+PROJECT_NAME="$(basename "$TARGET_DIR")"
 
 fetch_file() {
   local rel_path="$1"
@@ -80,11 +120,21 @@ fetch_file() {
   fi
 }
 
+append_gitignore() {
+  local entry="$1"
+  local gitignore_file="${TARGET_DIR}/.gitignore"
+  touch "$gitignore_file"
+  if ! grep -qxF "$entry" "$gitignore_file"; then
+    echo "$entry" >> "$gitignore_file"
+  fi
+}
+
 SKELETON_FILES=(
   "AGENTS.md"
   "CLAUDE.md"
   ".claude/settings.json"
   ".claude/rules/workspace-paths.md"
+  "docs/index.md"
 )
 
 for file in "${SKELETON_FILES[@]}"; do
@@ -92,16 +142,52 @@ for file in "${SKELETON_FILES[@]}"; do
 done
 
 PLUGINS="core-workflow"
+STACK_LABELS=()
+LINT_COMMANDS=()
+TEST_COMMANDS=()
+
 if [[ -n "$STACKS" ]]; then
   IFS=',' read -ra STACK_ARR <<< "$STACKS"
   for s in "${STACK_ARR[@]}"; do
     case "$(echo "$s" | xargs)" in
-      symfony)  PLUGINS="${PLUGINS},symfony-ddd" ;;
-      go)       PLUGINS="${PLUGINS},go-stack" ;;
-      frontend) PLUGINS="${PLUGINS},frontend-ts" ;;
-      ml)       PLUGINS="${PLUGINS},ml-engineering" ;;
-      "")       ;;
-      *)        echo "Warning: unknown stack '$s'" >&2 ;;
+      symfony)
+        PLUGINS="${PLUGINS},symfony-ddd"
+        STACK_LABELS+=("PHP / Symfony")
+        LINT_COMMANDS+=("\`vendor/bin/phpstan analyse\`")
+        TEST_COMMANDS+=("\`php bin/phpunit\`")
+        append_gitignore "vendor/"
+        ;;
+      go)
+        PLUGINS="${PLUGINS},go-stack"
+        STACK_LABELS+=("Go")
+        if command -v golangci-lint >/dev/null 2>&1; then
+          LINT_COMMANDS+=("\`golangci-lint run ./...\` (\`make lint\`)")
+        else
+          LINT_COMMANDS+=("\`go vet ./...\` (\`make lint\`)")
+        fi
+        TEST_COMMANDS+=("\`go test -race -v ./...\` (\`make test\`)")
+        append_gitignore "bin/"
+        append_gitignore "*.exe"
+        append_gitignore "coverage.out"
+        ;;
+      frontend)
+        PLUGINS="${PLUGINS},frontend-ts"
+        STACK_LABELS+=("TypeScript / Frontend")
+        LINT_COMMANDS+=("\`npm run lint\`")
+        TEST_COMMANDS+=("\`npm test\`")
+        append_gitignore "node_modules/"
+        append_gitignore "dist/"
+        ;;
+      ml)
+        PLUGINS="${PLUGINS},ml-engineering"
+        STACK_LABELS+=("Python / ML Engineering")
+        LINT_COMMANDS+=("\`ruff check .\`")
+        TEST_COMMANDS+=("\`pytest\`")
+        append_gitignore ".venv/"
+        append_gitignore "__pycache__/"
+        ;;
+      "") ;;
+      *) echo "Warning: unknown stack '$s'" >&2 ;;
     esac
   done
 fi
@@ -110,11 +196,100 @@ if [[ "$TIME_TRACKING" == "true" ]]; then
   PLUGINS="${PLUGINS},time-tracking"
 fi
 
-python3 - <<'EOF' "${TARGET_DIR}/.claude/settings.json" "$LOCAL_MODE" "$HUB_ROOT" "$REPO_SLUG" "$PLUGINS"
-import json, sys
+STACK_LABEL_STR="Не указан"
+if [[ ${#STACK_LABELS[@]} -gt 0 ]]; then
+  printf -v STACK_LABEL_STR '%s, ' "${STACK_LABELS[@]}"
+  STACK_LABEL_STR="${STACK_LABEL_STR%, }"
+fi
 
-settings_path, local_mode, hub_root, repo_slug, plugins_csv = sys.argv[1:]
+LINT_COMMAND_STR="Не настроен"
+if [[ ${#LINT_COMMANDS[@]} -gt 0 ]]; then
+  printf -v LINT_COMMAND_STR '%s; ' "${LINT_COMMANDS[@]}"
+  LINT_COMMAND_STR="${LINT_COMMAND_STR%; }"
+fi
 
+TEST_COMMAND_STR="Не настроен"
+if [[ ${#TEST_COMMANDS[@]} -gt 0 ]]; then
+  printf -v TEST_COMMAND_STR '%s; ' "${TEST_COMMANDS[@]}"
+  TEST_COMMAND_STR="${TEST_COMMAND_STR%; }"
+fi
+
+DEV_ENV_STR="Ubuntu WSL"
+INFRA_DESC_STR="Не настроена (заполните при добавлении БД и брокеров)"
+if [[ -f "${TARGET_DIR}/docker-compose.yml" ]]; then
+  DEV_ENV_STR="Ubuntu WSL, Docker Compose (\`./docker-compose.yml\`)"
+  INFRA_DESC_STR="Локальный стек разворачивается через \`docker-compose.yml\` (\`make up\` / \`make down\`)."
+fi
+
+python3 - <<'EOF' \
+  "$TARGET_DIR" \
+  "$PROJECT_NAME" \
+  "$STACK_LABEL_STR" \
+  "$DEV_ENV_STR" \
+  "$INFRA_DESC_STR" \
+  "$LINT_COMMAND_STR" \
+  "$TEST_COMMAND_STR" \
+  "$MODULES" \
+  "$CLIENTS" \
+  "$LOCAL_MODE" \
+  "$HUB_ROOT" \
+  "$REPO_SLUG" \
+  "$PLUGINS"
+import json, os, sys
+
+(
+    target_dir,
+    project_name,
+    stack_label,
+    dev_env,
+    infra_desc,
+    lint_cmd,
+    test_cmd,
+    modules_csv,
+    clients_csv,
+    local_mode,
+    hub_root,
+    repo_slug,
+    plugins_csv,
+) = sys.argv[1:]
+
+modules = ["shared"]
+for raw in modules_csv.split(","):
+    m = raw.strip()
+    if m and m not in modules:
+        modules.append(m)
+
+modules_list_md = "\n".join(
+    "* `shared` — базовые абстракции и общие компоненты" if m == "shared" else f"* `{m}` — назначение модуля"
+    for m in modules
+)
+workspace_modules_md = "\n".join(f"* `{m}`" for m in modules)
+
+clients = [c.strip() for c in clients_csv.split(",") if c.strip()]
+workspace_clients_md = "\n".join(f"* `{c}`" for c in clients) if clients else "* Не определены"
+
+replacements = {
+    "<PROJECT_NAME>": project_name,
+    "<STACK_LABEL>": stack_label,
+    "<DEV_ENV>": dev_env,
+    "<INFRA_DESCRIPTION>": infra_desc,
+    "<LINT_COMMAND>": lint_cmd,
+    "<TEST_COMMAND>": test_cmd,
+    "<MODULES_LIST>": modules_list_md,
+    "<WORKSPACE_MODULES>": workspace_modules_md,
+    "<WORKSPACE_CLIENTS>": workspace_clients_md,
+}
+
+for rel in ["AGENTS.md", "docs/index.md", ".claude/rules/workspace-paths.md"]:
+    file_path = os.path.join(target_dir, rel)
+    with open(file_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    for key, val in replacements.items():
+        content = content.replace(key, val)
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.write(content)
+
+settings_path = os.path.join(target_dir, ".claude/settings.json")
 with open(settings_path, "r", encoding="utf-8") as f:
     data = json.load(f)
 
@@ -137,14 +312,8 @@ with open(settings_path, "w", encoding="utf-8") as f:
     f.write("\n")
 EOF
 
-mkdir -p "${TARGET_DIR}/docs/adr" "${TARGET_DIR}/docs/audits"
-
-GITIGNORE_FILE="${TARGET_DIR}/.gitignore"
-touch "$GITIGNORE_FILE"
-for entry in ".claude/workspace/" ".claude/settings.local.json"; do
-  if ! grep -qxF "$entry" "$GITIGNORE_FILE"; then
-    echo "$entry" >> "$GITIGNORE_FILE"
-  fi
+for entry in ".claude/workspace/" ".claude/settings.local.json" ".env" ".env.*" "!.env.example"; do
+  append_gitignore "$entry"
 done
 
 if [[ -d "${TARGET_DIR}/.git" ]]; then

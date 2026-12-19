@@ -4,18 +4,17 @@
 Локальные правила из этого файла, `CLAUDE.md` и директории `.claude/rules/` имеют безусловный приоритет над дефолтами из подключенных плагинов (`core-workflow` и др.).
 
 ## Стек и окружение
-* **Язык / Фреймворк:** <STACK_DESCRIPTION>
+* **Язык / Фреймворк:** <STACK_LABEL>
+* **Окружение разработки:** <DEV_ENV>
 * **Инфраструктура:** <INFRA_DESCRIPTION>
-* **Окружение разработки:** Ubuntu WSL, Docker Compose (`../<PROJECT_NAME>-docker`)
 
 ## Команды проверки
-* **Статический анализ:** `<LINT_COMMAND>`
-* **Тесты:** `<TEST_COMMAND>`
+* **Статический анализ:** <LINT_COMMAND>
+* **Тесты:** <TEST_COMMAND>
 
 ## Карта модулей (`app_id`)
 Подробная документация по доменам, контрактам и принятым решениям (ADR) находится в [docs/index.md](docs/index.md).
-* `shared` — базовые абстракции и общие компоненты
-* `<module_a>` — назначение модуля
+<MODULES_LIST>
 
 ## Рабочий процесс и команды (`core-workflow`)
 Проект использует базовый конвейер ролей (`architect`, `coder`, `tester`, `reviewer`) и единый контракт путей (`core-workflow:workspace-paths` + локальный `.claude/rules/workspace-paths.md`):
