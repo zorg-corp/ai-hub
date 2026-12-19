@@ -3,7 +3,7 @@ name: work-queue
 description: Правила создания, чтения и обновления файлов задач в очередях ролей согласно справочнику core-workflow:workspace-paths.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Управление очередью задач (Work Queue)
 

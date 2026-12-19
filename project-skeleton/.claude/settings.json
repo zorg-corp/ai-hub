@@ -22,7 +22,13 @@
   "permissions": {
     "allow": [
       "Read(docs/**)",
-      "Read(.claude/**)"
+      "Write(docs/**)",
+      "Edit(docs/**)",
+      "Read(.claude/**)",
+      "Write(.claude/workspace/**)",
+      "Edit(.claude/workspace/**)",
+      "Write(**/.claude/workspace/**)",
+      "Edit(**/.claude/workspace/**)"
     ],
     "deny": [
       "Read(.env)",
