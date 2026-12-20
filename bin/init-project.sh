@@ -357,12 +357,15 @@ if command -v claude >/dev/null 2>&1; then
     cd "$TARGET_DIR"
     claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
 
+    TMP_HUB_DIR=""
     if [[ "$LOCAL_MODE" == "true" ]]; then
-      claude plugin marketplace add "$HUB_ROOT" >/dev/null 2>&1 || true
+      claude plugin marketplace add "$HUB_ROOT"
     elif [[ "$REPO_REF" != "main" ]]; then
-      claude plugin marketplace add "$REPO_SLUG" --ref "$REPO_REF" >/dev/null 2>&1 || true
+      TMP_HUB_DIR="$(mktemp -d)"
+      git clone --depth 1 --branch "$REPO_REF" "https://github.com{REPO_SLUG}.git" "$TMP_HUB_DIR" >/dev/null 2>&1
+      claude plugin marketplace add "$TMP_HUB_DIR"
     else
-      claude plugin marketplace add "$REPO_SLUG" >/dev/null 2>&1 || true
+      claude plugin marketplace add "$REPO_SLUG"
     fi
 
     claude plugin marketplace update ai-hub >/dev/null 2>&1 || true
