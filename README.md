@@ -63,13 +63,13 @@ ai-hub/
 ## Быстрый старт: подключение нового проекта
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- --stack=go
+curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- my-project --stack=go
 ```
 
 ### Указать набор модулей:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- \
+curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- my-project \
   --stack=go \
   --modules="api-gateway,order-service,billing-service" \
   --client="api-gateway" \

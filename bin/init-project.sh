@@ -123,24 +123,25 @@ if [[ "$LOCAL_MODE" == "true" && -z "$HUB_ROOT" ]]; then
   exit 1
 fi
 
-if [[ -n "$TARGET_DIR" ]]; then
-  if [[ -e "$TARGET_DIR" && ! -d "$TARGET_DIR" ]]; then
-    echo "Error: target path '${TARGET_DIR}' exists and is not a directory." >&2
-    exit 1
-  fi
-  if [[ -d "$TARGET_DIR" && -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
-    echo "Error: target directory '${TARGET_DIR}' already exists and is not empty." >&2
-    exit 1
-  fi
-  mkdir -p "$TARGET_DIR"
-else
+if [[ -z "$TARGET_DIR" ]]; then
   TARGET_DIR="."
-  if [[ -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
-    echo "Error: current directory is not empty. Specify a new directory path or run in an empty directory." >&2
-    exit 1
-  fi
 fi
 
+if [[ -e "$TARGET_DIR" && ! -d "$TARGET_DIR" ]]; then
+  echo "Error: target path '${TARGET_DIR}' exists and is not a directory." >&2
+  exit 1
+fi
+
+if [[ -d "$TARGET_DIR" ]]; then
+  for marker in ".claude" ".cursor" "CLAUDE.md" "AGENTS.md"; do
+    if [[ -e "${TARGET_DIR}/${marker}" ]]; then
+      echo "Error: target directory '${TARGET_DIR}' already contains '${marker}' (existing Claude Code / Cursor configuration)." >&2
+      exit 1
+    fi
+  done
+fi
+
+mkdir -p "$TARGET_DIR"
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
 PROJECT_NAME="$(basename "$TARGET_DIR")"
 
