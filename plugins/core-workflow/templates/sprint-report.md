@@ -6,7 +6,7 @@ tasks_total: 0
 updated_at: "YYYY-MM-DD HH:MM"
 ---
 
-# Спринт <N> — сводный отчет: <tasks_done>/<tasks_total> задач в статусе `done`
+# Спринт <sprint-id> — сводный отчет: <tasks_done>/<tasks_total> задач в статусе `done`
 
 ## 1. Задачи и итерации
 
