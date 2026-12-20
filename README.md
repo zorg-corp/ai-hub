@@ -43,7 +43,8 @@ ai-hub/
 │   ├── symfony-ddd/             # Профиль PHP/Symfony: DDD/CQRS, Doctrine (защита от N+1), security-reviewer
 │   ├── frontend-ts/             # Профиль Frontend: архитектура UI, строгий TS, API-слой, security-reviewer
 │   ├── ml-engineering/          # Профиль ML: ClickHouse/Spark/MLflow, защита от data leakage, эксперименты
-│   └── time-tracking/           # Автоматический учёт чистого времени по интервалам статусов задач
+│   ├── time-tracking/           # Автоматический учёт чистого времени по интервалам статусов задач
+│   └── context7/                # Интеграция MCP Context7 для получения актуальной документации библиотек
 ├── project-skeleton/            # Шаблоны AGENTS.md, CLAUDE.md, settings.json и правил для целевого проекта
 ├── shared-rules/                # Общие базовые соглашения и стандарты качества
 ├── .claude-plugin/              # Манифесты совместимости с Claude Code
