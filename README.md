@@ -106,47 +106,60 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 
 ## Состав плагинов
 
-### 1. `core-workflow` (включен по умолчанию)
-Базовый пайплайн разработки и контракт рабочего пространства.
+### Синтаксис вызова субагентов и скиллов
 
-* **Агенты (`@core-workflow:<role>`):**
+| Сущность | Claude Code | Cursor |
+| :--- | :--- | :--- |
+| **Субагент напрямую** | `@agent-<plugin>:<role>` (напр. `@agent-core-workflow:architect`) | `/<role>` (напр. `/architect`) |
+| **Скилл / команда** | `/<plugin>:<skill>` (напр. `/core-workflow:create-task`) | `/<skill>` |
+
+* **Claude Code:** напрямую через `/` запускаются только скиллы. Для прямого `@`-вызова плагинного субагента из чата обязателен префикс `agent-` (`@agent-core-workflow:architect`), при этом в параметре `subagent_type` инструмента `Agent` префикс не используется (`core-workflow:architect`). Для запуска архитектора через слэш-команду с гарантированным уходом в фон используй скилл-обёртку `/core-workflow:create-task`.
+* **Cursor:** префикс `agent-` не используется — субагенты и скиллы вызываются через `/` по своему имени (`name`).
+
+### 1. `core-workflow` (включен по умолчанию)
+Базовый пайплайн разработки и контракт рабочего пространства. Спринты нумеруются `sprint-NN` (минимум две цифры, `sprint-01`, `sprint-02`, …); активные спринты определяются по директориям очередей и отчётов, а новый спринт автоматически создаётся через `create-task`, если активных спринтов нет.
+
+* **Агенты (`@agent-core-workflow:<role>`):**
   * `architect` — проектирование, аудиты, ADR и декомпозиция задач (строго после утверждения отчета-плана пользователем; без прав на изменение исходного кода).
   * `coder` — реализация задач в рамках скоупа, актуализация документации и самопроверка (без права на `git commit`/`push` и временные тесты).
   * `tester` — покрытие закрытого списка `test_cases` (бюджет 3–6 кейсов) и прогон тестов.
   * `reviewer` — глубокое архитектурное и код-ревью диффа, проверка гигиены тестов и документации.
 * **Команды и скиллы (`/core-workflow:<skill>`):**
-  * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла coder → tester → reviewer с обработкой возвратов и автообновлением сводного отчёта спринта (`.ai-workspace/reports/<sprint-id>/sprint-report.md`) при закрытии очереди задач.
+  * `/core-workflow:create-task [--quick] [--sprint=<sprint-id>] <описание | @файл>` — проектирование и нарезка задач через `architect`; исходная постановка пользователя сохраняется дословно и неизменяемо в `.ai-workspace/reports/<sprint-id>/statements/<NNNN>-<slug>.md`, а отчёт-план и задачи ссылаются на неё. Без `--sprint` спринт определяется детерминированно: единственный активный спринт используется, при их отсутствии создаётся новый `sprint-NN` с автоинкрементом; при нескольких активных спринтах команда останавливается и просит уточнить `<sprint-id>`.
+  * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла coder → tester → reviewer с обработкой возвратов и автообновлением сводного отчёта спринта (`.ai-workspace/reports/<sprint-id>/sprint-report.md`) при закрытии очереди задач, включая опциональный раздел «Затраченное время» (делегирование в `time-tracking` или fallback по `by_agent` / YAML-шапкам). Перед каждым этапом выставляет `status: in_progress` и `active_agent` исполнителя (включая этап ревью из `review`).
   * `/core-workflow:run-sprint [sprint-id]` — пакетный прогон всей очереди задач спринта через `run-task` с контролем зависимостей (`depends_on`) и автосборкой `sprint-report.md`.
   * `/core-workflow:systematic-debugging [описание бага]` — протокол пошагового поиска первопричины багов и падений тестов без хаотичных правок.
   * `/core-workflow:code-review [ветка | файл]` — ручное глубокое ревью текущего `git diff` перед коммитом.
   * `/core-workflow:adr-writer <название>` — создание записи об архитектурном решении в `docs/adr/`.
   * `/core-workflow:docs-sync [модуль]` — проверка и актуализация `docs/` при изменении контрактов или схемы БД.
-  * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/`.
-  * `/core-workflow:sprint-status [sprint-id]` — быстрая сводка прогресса спринта, блокеров и следующего шага по YAML-шапкам задач без изменения файлов.
+  * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` (включая опциональный раздел «Затраченное время») и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/` (включая `reports/statements/`).
+  * `/core-workflow:sprint-status [sprint-id]` — быстрая сводка прогресса спринта, блокеров, затраченного времени (колонка «Время» по `duration_min` / `intervals_count`, при наличии `by_agent` — с разбивкой по агентам) и следующего шага по YAML-шапкам задач без изменения файлов.
 * **Фоновые справочники (подключаются автоматически):** `workspace-paths`, `work-queue`, `task-reports`.
 * **Хуки безопасности:** блокировка зависающих интерактивных CLI-команд (`PreToolUse: Bash`) и пробелов в путях создаваемых файлов (`PreToolUse: Write|Edit`).
 
 ### 2. `time-tracking` (опционально)
-* **Хук `PostToolUse`:** автоматически записывает чистые рабочие интервалы (`work_intervals`, `duration_min`, `intervals_count`) в YAML-шапку файла задачи при смене статуса `in_progress` ↔ `review`/`blocked`/`done`.
-* **Команда `/time-tracking:sprint-stats [sprint-id]`:** выводит сводную таблицу затрат времени по ролям и задачам для активного или архивного спринта.
+* **Хук `PostToolUse`:** автоматически записывает чистые рабочие интервалы (`work_intervals` с полем `agent`, `duration_min`, `intervals_count`, `by_agent`) в YAML-шапку файла задачи при смене статуса `in_progress` ↔ `review`/`blocked`/`done`. Поле `active_agent` задаёт текущего исполнителя; при его смене без выхода из `in_progress` хук закрывает предыдущий интервал и открывает новый (эстафета агентов).
+* **Команда `/time-tracking:sprint-stats [sprint-id]`:** выводит сводную таблицу затрат времени по агентам и задачам с разбивкой по агентам для активного или архивного спринта.
+* **Интеграция с `core-workflow`:** при формировании `sprint-report.md` и архивного `summary.md` `architect` сначала использует аналитику `time-tracking` (если плагин доступен), а при его отсутствии рассчитывает сводку по полям `by_agent` / `duration_min` / `intervals_count` из YAML-шапок задач (для legacy-задач — по `role`). Без данных о времени раздел не создаётся, а `core-workflow` работает полностью автономно.
+* **Контракт исполнителя:** любой плагинный или локальный субагент (`.claude/agents/`, `.cursor/agents/`), работающий над задачей из `.ai-workspace/tasks/`, получает от оркестратора `status: in_progress` и `active_agent`; по завершении возвращает целевой статус и очищает `active_agent` (при возврате в `in_progress` — пустое значение, закрывающее интервал этапа). Агенты без прав записи (`security-reviewer` и подобные) файл задачи не меняют — `active_agent` выставляет и очищает оркестратор.
 
 ### 3. `symfony-ddd` (опционально, `--stack=symfony`)
-* **Агент:** `@symfony-ddd:security-reviewer` (аудит IDOR, Voters, SQLi/DQLi, DTO и секретов).
+* **Агент:** `@agent-symfony-ddd:security-reviewer` (аудит IDOR, Voters, SQLi/DQLi, DTO и секретов).
 * **Скиллы:** `symfony-architecture` (слои DDD/CQRS), `doctrine-patterns` (Entity, защита от N+1, миграции), `php-quality` (строгий PHP 8.x, гигиена отладки).
 
 ### 4. `go-stack` (опционально, `--stack=go`)
-* **Агент:** `@go-stack:security-reviewer` (аудит SQLi, SSRF, утечек секретов, ресурсов и гонок).
+* **Агент:** `@agent-go-stack:security-reviewer` (аудит SQLi, SSRF, утечек секретов, ресурсов и гонок).
 * **Скиллы:** `go-idioms` (ошибки, `context.Context`, интерфейсы у потребителя, table-driven тесты), `go-concurrency` (`errgroup`, жизненный цикл горутин, graceful shutdown), `go-microservices` (контракты, идемпотентность, Transactional Outbox).
 
 ### 5. `frontend-ts` (опционально, `--stack=frontend`)
-* **Агент:** `@frontend-ts:security-reviewer` (аудит XSS, санитизации, хранения токенов, утечек в бандл).
+* **Агент:** `@agent-frontend-ts:security-reviewer` (аудит XSS, санитизации, хранения токенов, утечек в бандл).
 * **Скиллы:** `frontend-architecture` (декомпозиция UI/логики, изоляция модулей, очистка эффектов), `ts-quality` (строгий TypeScript без `any`), `api-integration` (слой API, состояния загрузки/ошибок, защита от гонок).
 
 ### 6. `ml-engineering` (опционально, `--stack=ml`)
 
 Пайплайн для задач машинного обучения, ранжирования (Learning to Rank / RecSys), инженерии признаков и управления ML-инфраструктурой.
 
-* **Агенты (`@ml-engineering:<role>`):**
+* **Агенты (`@agent-ml-engineering:<role>`):**
   * `ml-infra-architect` — проектирование и проверка Docker-инфраструктуры, сервисов хранения/вычислений (ClickHouse, Spark, MLflow, Qdrant/векторные БД) и воспроизводимости окружения.
   * `ml-data-engineer` — генерация синтетических данных, проектирование ETL/ELT-пайплайнов, feature engineering (PySpark, SQL) и контроль качества/утечек данных (data leakage).
   * `ml-ranking-scientist` — постановка ML-экспериментов, обучение и тюнинг моделей (CatBoost, LightGBM, XGBoost), выбор метрик ранжирования (NDCG, MAP, MRR) и трекинг в MLflow.
