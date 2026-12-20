@@ -362,7 +362,7 @@ if command -v claude >/dev/null 2>&1; then
       claude plugin marketplace add "$HUB_ROOT"
     elif [[ "$REPO_REF" != "main" ]]; then
       TMP_HUB_DIR="$(mktemp -d)"
-      git clone --depth 1 --branch "$REPO_REF" "https://github.com{REPO_SLUG}.git" "$TMP_HUB_DIR"
+      git clone --depth 1 --branch "$REPO_REF" "https://github.com/${REPO_SLUG}.git" "$TMP_HUB_DIR"
       claude plugin marketplace add "$TMP_HUB_DIR"
     else
       claude plugin marketplace add "$REPO_SLUG"
