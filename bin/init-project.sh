@@ -362,21 +362,25 @@ if command -v claude >/dev/null 2>&1; then
       claude plugin marketplace add "$HUB_ROOT"
     elif [[ "$REPO_REF" != "main" ]]; then
       TMP_HUB_DIR="$(mktemp -d)"
-      git clone --depth 1 --branch "$REPO_REF" "https://github.com{REPO_SLUG}.git" "$TMP_HUB_DIR" >/dev/null 2>&1
+      git clone --depth 1 --branch "$REPO_REF" "https://github.com{REPO_SLUG}.git" "$TMP_HUB_DIR"
       claude plugin marketplace add "$TMP_HUB_DIR"
     else
       claude plugin marketplace add "$REPO_SLUG"
     fi
 
-    claude plugin marketplace update ai-hub >/dev/null 2>&1 || true
-
     IFS=',' read -ra PLUGIN_ARR <<< "$PLUGINS"
     for p in "${PLUGIN_ARR[@]}"; do
       p="$(echo "$p" | xargs)"
       if [[ -n "$p" ]]; then
-        claude plugin install "${p}@ai-hub" --scope project || echo "Warning: failed to install ${p}@ai-hub now" >&2
+        claude plugin install "${p}@ai-hub" --scope project
       fi
     done
+
+    if [[ -n "$TMP_HUB_DIR" ]]; then
+      claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
+      claude plugin marketplace add "$REPO_SLUG" >/dev/null 2>&1 || true
+      rm -rf "$TMP_HUB_DIR"
+    fi
 
     if [[ "$WITH_CONTEXT7" == "true" && -n "${CONTEXT7_API_KEY:-}" ]]; then
       claude mcp add --transport http --scope project context7 https://mcp.context7.com/mcp \
