@@ -13,6 +13,23 @@ TIME_TRACKING="false"
 LOCAL_MODE="false"
 WITH_CONTEXT7="false"
 
+trim() {
+  local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  printf '%s' "$value"
+}
+
+json_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value//$'\n'/\\n}"
+  value="${value//$'\r'/\\r}"
+  value="${value//$'\t'/\\t}"
+  printf '%s' "$value"
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --ref=*)
@@ -160,6 +177,10 @@ for file in "${SKELETON_FILES[@]}"; do
   fetch_file "$file"
 done
 
+SETTINGS_TEMPLATE="$(mktemp "${TMPDIR:-/tmp}/ai-hub-settings.XXXXXX")"
+cp "${TARGET_DIR}/.claude/settings.json" "$SETTINGS_TEMPLATE"
+trap 'rm -f "$SETTINGS_TEMPLATE"' EXIT
+
 PLUGINS="core-workflow"
 STACK_LABELS=()
 LINT_COMMANDS=()
@@ -168,7 +189,7 @@ TEST_COMMANDS=()
 if [[ -n "$STACKS" ]]; then
   IFS=',' read -ra STACK_ARR <<< "$STACKS"
   for s in "${STACK_ARR[@]}"; do
-    case "$(echo "$s" | xargs)" in
+    case "$(trim "$s")" in
       symfony)
         PLUGINS="${PLUGINS},symfony-ddd"
         STACK_LABELS+=("PHP / Symfony")
@@ -244,96 +265,174 @@ if [[ -f "${TARGET_DIR}/docker-compose.yml" ]]; then
   INFRA_DESC_STR="Локальный стек разворачивается через \`docker-compose.yml\` (\`make up\` / \`make down\`)."
 fi
 
-python3 - <<'EOF' \
-  "$TARGET_DIR" \
-  "$PROJECT_NAME" \
-  "$STACK_LABEL_STR" \
-  "$DEV_ENV_STR" \
-  "$INFRA_DESC_STR" \
-  "$LINT_COMMAND_STR" \
-  "$TEST_COMMAND_STR" \
-  "$MODULES" \
-  "$CLIENTS" \
-  "$LOCAL_MODE" \
-  "$HUB_ROOT" \
-  "$REPO_SLUG" \
-  "$PLUGINS"
-import json, os, sys
+MODULE_LIST=("shared")
+if [[ -n "$MODULES" ]]; then
+  IFS=',' read -ra MODULE_INPUT <<< "$MODULES"
+  for raw in "${MODULE_INPUT[@]}"; do
+    module="$(trim "$raw")"
+    [[ -z "$module" ]] && continue
+    duplicate="false"
+    for existing in "${MODULE_LIST[@]}"; do
+      if [[ "$existing" == "$module" ]]; then
+        duplicate="true"
+        break
+      fi
+    done
+    if [[ "$duplicate" == "false" ]]; then
+      MODULE_LIST+=("$module")
+    fi
+  done
+fi
 
-(
-    target_dir,
-    project_name,
-    stack_label,
-    dev_env,
-    infra_desc,
-    lint_cmd,
-    test_cmd,
-    modules_csv,
-    clients_csv,
-    local_mode,
-    hub_root,
-    repo_slug,
-    plugins_csv,
-) = sys.argv[1:]
+MODULES_LIST_MD=""
+WORKSPACE_MODULES_MD=""
+for module in "${MODULE_LIST[@]}"; do
+  if [[ "$module" == "shared" ]]; then
+    modules_line='* `shared` — базовые абстракции и общие компоненты'
+  else
+    modules_line="* \`${module}\` — назначение модуля"
+  fi
+  if [[ -n "$MODULES_LIST_MD" ]]; then
+    MODULES_LIST_MD+=$'\n'
+    WORKSPACE_MODULES_MD+=$'\n'
+  fi
+  MODULES_LIST_MD+="$modules_line"
+  WORKSPACE_MODULES_MD+="* \`${module}\`"
+done
 
-modules = ["shared"]
-for raw in modules_csv.split(","):
-    m = raw.strip()
-    if m and m not in modules:
-        modules.append(m)
+WORKSPACE_CLIENTS_MD="* Не определены"
+if [[ -n "$CLIENTS" ]]; then
+  CLIENT_LINES=()
+  IFS=',' read -ra CLIENT_INPUT <<< "$CLIENTS"
+  for raw in "${CLIENT_INPUT[@]}"; do
+    client="$(trim "$raw")"
+    [[ -z "$client" ]] && continue
+    CLIENT_LINES+=("* \`${client}\`")
+  done
+  if [[ ${#CLIENT_LINES[@]} -gt 0 ]]; then
+    printf -v WORKSPACE_CLIENTS_MD '%s\n' "${CLIENT_LINES[@]}"
+    WORKSPACE_CLIENTS_MD="${WORKSPACE_CLIENTS_MD%$'\n'}"
+  fi
+fi
 
-modules_list_md = "\n".join(
-    "* `shared` — базовые абстракции и общие компоненты" if m == "shared" else f"* `{m}` — назначение модуля"
-    for m in modules
-)
-workspace_modules_md = "\n".join(f"* `{m}`" for m in modules)
+replace_placeholders() {
+  local file="$1"
+  local tmp
+  tmp="$(mktemp "${TMPDIR:-/tmp}/ai-hub-replace.XXXXXX")"
 
-clients = [c.strip() for c in clients_csv.split(",") if c.strip()]
-workspace_clients_md = "\n".join(f"* `{c}`" for c in clients) if clients else "* Не определены"
+  REPL_PROJECT_NAME="$PROJECT_NAME" \
+  REPL_STACK_LABEL="$STACK_LABEL_STR" \
+  REPL_DEV_ENV="$DEV_ENV_STR" \
+  REPL_INFRA_DESC="$INFRA_DESC_STR" \
+  REPL_LINT_COMMAND="$LINT_COMMAND_STR" \
+  REPL_TEST_COMMAND="$TEST_COMMAND_STR" \
+  REPL_MODULES_LIST="$MODULES_LIST_MD" \
+  REPL_WORKSPACE_MODULES="$WORKSPACE_MODULES_MD" \
+  REPL_WORKSPACE_CLIENTS="$WORKSPACE_CLIENTS_MD" \
+  awk '
+    function replace_all(line, key, value,    result, pos) {
+      result = ""
+      while ((pos = index(line, key)) > 0) {
+        result = result substr(line, 1, pos - 1) value
+        line = substr(line, pos + length(key))
+      }
+      return result line
+    }
+    {
+      line = $0
+      line = replace_all(line, "<PROJECT_NAME>", ENVIRON["REPL_PROJECT_NAME"])
+      line = replace_all(line, "<STACK_LABEL>", ENVIRON["REPL_STACK_LABEL"])
+      line = replace_all(line, "<DEV_ENV>", ENVIRON["REPL_DEV_ENV"])
+      line = replace_all(line, "<INFRA_DESCRIPTION>", ENVIRON["REPL_INFRA_DESC"])
+      line = replace_all(line, "<LINT_COMMAND>", ENVIRON["REPL_LINT_COMMAND"])
+      line = replace_all(line, "<TEST_COMMAND>", ENVIRON["REPL_TEST_COMMAND"])
+      line = replace_all(line, "<MODULES_LIST>", ENVIRON["REPL_MODULES_LIST"])
+      line = replace_all(line, "<WORKSPACE_MODULES>", ENVIRON["REPL_WORKSPACE_MODULES"])
+      line = replace_all(line, "<WORKSPACE_CLIENTS>", ENVIRON["REPL_WORKSPACE_CLIENTS"])
+      print line
+    }
+  ' "$file" > "$tmp"
 
-replacements = {
-    "<PROJECT_NAME>": project_name,
-    "<STACK_LABEL>": stack_label,
-    "<DEV_ENV>": dev_env,
-    "<INFRA_DESCRIPTION>": infra_desc,
-    "<LINT_COMMAND>": lint_cmd,
-    "<TEST_COMMAND>": test_cmd,
-    "<MODULES_LIST>": modules_list_md,
-    "<WORKSPACE_MODULES>": workspace_modules_md,
-    "<WORKSPACE_CLIENTS>": workspace_clients_md,
+  cat "$tmp" > "$file"
+  rm -f "$tmp"
 }
 
-for rel in ["AGENTS.md", "docs/index.md", ".claude/rules/workspace-paths.md"]:
-    file_path = os.path.join(target_dir, rel)
-    with open(file_path, "r", encoding="utf-8") as f:
-        content = f.read()
-    for key, val in replacements.items():
-        content = content.replace(key, val)
-    with open(file_path, "w", encoding="utf-8") as f:
-        f.write(content)
+build_marketplace_source_block() {
+  printf '      "source": {\n'
+  if [[ "$LOCAL_MODE" == "true" ]]; then
+    printf '        "source": "directory",\n'
+    printf '        "path": "%s"\n' "$(json_escape "$HUB_ROOT")"
+  else
+    printf '        "source": "github",\n'
+    printf '        "repo": "%s"' "$(json_escape "$REPO_SLUG")"
+    if [[ "$REPO_REF" != "main" ]]; then
+      printf ',\n        "ref": "%s"' "$(json_escape "$REPO_REF")"
+    fi
+    printf '\n'
+  fi
+  printf '      }'
+}
 
-settings_path = os.path.join(target_dir, ".claude/settings.json")
-with open(settings_path, "r", encoding="utf-8") as f:
-    data = json.load(f)
+build_enabled_plugins_block() {
+  local plugins_csv="$1"
+  local p first="true"
 
-if local_mode == "true":
-    data["extraKnownMarketplaces"]["ai-hub"]["source"] = {
-        "source": "directory",
-        "path": hub_root,
+  if [[ -n "$plugins_csv" ]]; then
+    IFS=',' read -ra PLUGIN_ARR <<< "$plugins_csv"
+    for p in "${PLUGIN_ARR[@]}"; do
+      p="$(trim "$p")"
+      [[ -z "$p" ]] && continue
+      if [[ "$first" == "true" ]]; then
+        first="false"
+      else
+        printf ',\n'
+      fi
+      printf '    "%s@ai-hub": true' "$(json_escape "$p")"
+    done
+  fi
+}
+
+render_settings() {
+  local source_block plugins_block
+
+  if ! grep -qF '__MARKETPLACE_SOURCE__' "$SETTINGS_TEMPLATE"; then
+    echo "Error: settings template is missing the __MARKETPLACE_SOURCE__ placeholder (project-skeleton/.claude/settings.json)." >&2
+    return 1
+  fi
+  if ! grep -qF '__ENABLED_PLUGINS__' "$SETTINGS_TEMPLATE"; then
+    echo "Error: settings template is missing the __ENABLED_PLUGINS__ placeholder (project-skeleton/.claude/settings.json)." >&2
+    return 1
+  fi
+
+  source_block="$(build_marketplace_source_block)"
+  plugins_block="$(build_enabled_plugins_block "$PLUGINS")"
+
+  SETTINGS_SOURCE_BLOCK="$source_block" \
+  SETTINGS_PLUGINS_BLOCK="$plugins_block" \
+  awk '
+    function emit(text,    lines, count, i) {
+      count = split(text, lines, "\n")
+      for (i = 1; i <= count; i++) {
+        print lines[i]
+      }
     }
-else:
-    data["extraKnownMarketplaces"]["ai-hub"]["source"] = {
-        "source": "github",
-        "repo": repo_slug,
+    index($0, "__MARKETPLACE_SOURCE__") {
+      emit(ENVIRON["SETTINGS_SOURCE_BLOCK"])
+      next
     }
+    index($0, "__ENABLED_PLUGINS__") {
+      emit(ENVIRON["SETTINGS_PLUGINS_BLOCK"])
+      next
+    }
+    { print }
+  ' "$SETTINGS_TEMPLATE" > "${TARGET_DIR}/.claude/settings.json"
+}
 
-plugins = [p.strip() for p in plugins_csv.split(",") if p.strip()]
-data["enabledPlugins"] = {f"{p}@ai-hub": True for p in plugins}
+for rel in "AGENTS.md" "docs/index.md" ".claude/rules/workspace-paths.md"; do
+  replace_placeholders "${TARGET_DIR}/${rel}"
+done
 
-with open(settings_path, "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=2, ensure_ascii=False)
-    f.write("\n")
-EOF
+render_settings
 
 for entry in "${WORKSPACE_DIR}/" ".claude/settings.local.json" ".env" ".env.*" "!.env.example"; do
   append_gitignore "$entry"
@@ -355,9 +454,12 @@ fi
 if command -v claude >/dev/null 2>&1; then
   (
     cd "$TARGET_DIR"
-    claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
 
     TMP_HUB_DIR=""
+    trap 'if [[ -n "${TMP_HUB_DIR:-}" ]]; then rm -rf -- "$TMP_HUB_DIR"; fi' EXIT
+
+    claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
+
     if [[ "$LOCAL_MODE" == "true" ]]; then
       claude plugin marketplace add "$HUB_ROOT"
     elif [[ "$REPO_REF" != "main" ]]; then
@@ -370,7 +472,7 @@ if command -v claude >/dev/null 2>&1; then
 
     IFS=',' read -ra PLUGIN_ARR <<< "$PLUGINS"
     for p in "${PLUGIN_ARR[@]}"; do
-      p="$(echo "$p" | xargs)"
+      p="$(trim "$p")"
       if [[ -n "$p" ]]; then
         claude plugin install "${p}@ai-hub" --scope project
       fi
@@ -380,6 +482,7 @@ if command -v claude >/dev/null 2>&1; then
       claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
       claude plugin marketplace add "$REPO_SLUG" >/dev/null 2>&1 || true
       rm -rf "$TMP_HUB_DIR"
+      TMP_HUB_DIR=""
     fi
 
     if [[ "$WITH_CONTEXT7" == "true" && -n "${CONTEXT7_API_KEY:-}" ]]; then
@@ -389,31 +492,7 @@ if command -v claude >/dev/null 2>&1; then
   )
 fi
 
-# Restore extraKnownMarketplaces after claude plugin install (which resets it)
-python3 - <<'EOF' "$TARGET_DIR" "$LOCAL_MODE" "$HUB_ROOT" "$REPO_SLUG" "$REPO_REF"
-import json, os, sys
-
-target_dir, local_mode, hub_root, repo_slug, repo_ref = sys.argv[1:]
-settings_path = os.path.join(target_dir, ".claude/settings.json")
-
-with open(settings_path, "r", encoding="utf-8") as f:
-    data = json.load(f)
-
-if local_mode == "true":
-    source = {"source": "directory", "path": hub_root}
-else:
-    source = {"source": "github", "repo": repo_slug}
-    if repo_ref != "main":
-        source["ref"] = repo_ref
-
-new_data = {"extraKnownMarketplaces": {"ai-hub": {"source": source}}}
-for k, v in data.items():
-    if k != "extraKnownMarketplaces":
-        new_data[k] = v
-
-with open(settings_path, "w", encoding="utf-8") as f:
-    json.dump(new_data, f, indent=2, ensure_ascii=False)
-    f.write("\n")
-EOF
+# Restore extraKnownMarketplaces after claude plugin install (which resets it).
+render_settings
 
 echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE})"
