@@ -380,4 +380,29 @@ if command -v claude >/dev/null 2>&1; then
   )
 fi
 
+python3 - <<'EOF' "$TARGET_DIR" "$LOCAL_MODE" "$HUB_ROOT" "$REPO_SLUG"
+import json, os, sys
+
+target_dir, local_mode, hub_root, repo_slug = sys.argv[1:]
+settings_path = os.path.join(target_dir, ".claude/settings.json")
+
+with open(settings_path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+source = (
+    {"source": "directory", "path": hub_root}
+    if local_mode == "true"
+    else {"source": "github", "repo": repo_slug}
+)
+
+new_data = {"extraKnownMarketplaces": {"ai-hub": {"source": source}}}
+for k, v in data.items():
+    if k != "extraKnownMarketplaces":
+        new_data[k] = v
+
+with open(settings_path, "w", encoding="utf-8") as f:
+    json.dump(new_data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+EOF
+
 echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE})"
