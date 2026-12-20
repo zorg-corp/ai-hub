@@ -106,10 +106,20 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 
 ## Состав плагинов
 
+### Синтаксис вызова субагентов и скиллов
+
+| Сущность | Claude Code | Cursor |
+| :--- | :--- | :--- |
+| **Субагент напрямую** | `@agent-<plugin>:<role>` (напр. `@agent-core-workflow:architect`) | `/<role>` (напр. `/architect`) |
+| **Скилл / команда** | `/<plugin>:<skill>` (напр. `/core-workflow:create-task`) | `/<skill>` |
+
+* **Claude Code:** напрямую через `/` запускаются только скиллы. Для прямого `@`-вызова плагинного субагента из чата обязателен префикс `agent-` (`@agent-core-workflow:architect`), при этом в параметре `subagent_type` инструмента `Agent` префикс не используется (`core-workflow:architect`). Для запуска архитектора через слэш-команду с гарантированным уходом в фон используй скилл-обёртку `/core-workflow:create-task`.
+* **Cursor:** префикс `agent-` не используется — субагенты и скиллы вызываются через `/` по своему имени (`name`).
+
 ### 1. `core-workflow` (включен по умолчанию)
 Базовый пайплайн разработки и контракт рабочего пространства.
 
-* **Агенты (`@core-workflow:<role>`):**
+* **Агенты (`@agent-core-workflow:<role>`):**
   * `architect` — проектирование, аудиты, ADR и декомпозиция задач (строго после утверждения отчета-плана пользователем; без прав на изменение исходного кода).
   * `coder` — реализация задач в рамках скоупа, актуализация документации и самопроверка (без права на `git commit`/`push` и временные тесты).
   * `tester` — покрытие закрытого списка `test_cases` (бюджет 3–6 кейсов) и прогон тестов.
@@ -131,22 +141,22 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 * **Команда `/time-tracking:sprint-stats [sprint-id]`:** выводит сводную таблицу затрат времени по ролям и задачам для активного или архивного спринта.
 
 ### 3. `symfony-ddd` (опционально, `--stack=symfony`)
-* **Агент:** `@symfony-ddd:security-reviewer` (аудит IDOR, Voters, SQLi/DQLi, DTO и секретов).
+* **Агент:** `@agent-symfony-ddd:security-reviewer` (аудит IDOR, Voters, SQLi/DQLi, DTO и секретов).
 * **Скиллы:** `symfony-architecture` (слои DDD/CQRS), `doctrine-patterns` (Entity, защита от N+1, миграции), `php-quality` (строгий PHP 8.x, гигиена отладки).
 
 ### 4. `go-stack` (опционально, `--stack=go`)
-* **Агент:** `@go-stack:security-reviewer` (аудит SQLi, SSRF, утечек секретов, ресурсов и гонок).
+* **Агент:** `@agent-go-stack:security-reviewer` (аудит SQLi, SSRF, утечек секретов, ресурсов и гонок).
 * **Скиллы:** `go-idioms` (ошибки, `context.Context`, интерфейсы у потребителя, table-driven тесты), `go-concurrency` (`errgroup`, жизненный цикл горутин, graceful shutdown), `go-microservices` (контракты, идемпотентность, Transactional Outbox).
 
 ### 5. `frontend-ts` (опционально, `--stack=frontend`)
-* **Агент:** `@frontend-ts:security-reviewer` (аудит XSS, санитизации, хранения токенов, утечек в бандл).
+* **Агент:** `@agent-frontend-ts:security-reviewer` (аудит XSS, санитизации, хранения токенов, утечек в бандл).
 * **Скиллы:** `frontend-architecture` (декомпозиция UI/логики, изоляция модулей, очистка эффектов), `ts-quality` (строгий TypeScript без `any`), `api-integration` (слой API, состояния загрузки/ошибок, защита от гонок).
 
 ### 6. `ml-engineering` (опционально, `--stack=ml`)
 
 Пайплайн для задач машинного обучения, ранжирования (Learning to Rank / RecSys), инженерии признаков и управления ML-инфраструктурой.
 
-* **Агенты (`@ml-engineering:<role>`):**
+* **Агенты (`@agent-ml-engineering:<role>`):**
   * `ml-infra-architect` — проектирование и проверка Docker-инфраструктуры, сервисов хранения/вычислений (ClickHouse, Spark, MLflow, Qdrant/векторные БД) и воспроизводимости окружения.
   * `ml-data-engineer` — генерация синтетических данных, проектирование ETL/ELT-пайплайнов, feature engineering (PySpark, SQL) и контроль качества/утечек данных (data leakage).
   * `ml-ranking-scientist` — постановка ML-экспериментов, обучение и тюнинг моделей (CatBoost, LightGBM, XGBoost), выбор метрик ранжирования (NDCG, MAP, MRR) и трекинг в MLflow.

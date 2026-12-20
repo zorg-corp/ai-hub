@@ -1,6 +1,6 @@
 ---
 name: archive-sprint
-description: Проверяет завершение всех задач спринта, формирует summary.md через @core-workflow:architect и переносит задачи и отчеты в архив YYYY-MM_<sprint-id>.
+description: Проверяет завершение всех задач спринта, формирует summary.md через @agent-core-workflow:architect и переносит задачи и отчеты в архив YYYY-MM_<sprint-id>.
 argument-hint: "[sprint-id]"
 ---
 
