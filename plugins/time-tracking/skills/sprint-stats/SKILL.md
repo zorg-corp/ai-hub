@@ -1,6 +1,6 @@
 ---
 name: sprint-stats
-description: Рассчитывает и выводит статистику чистого рабочего времени по задачам и ролям для активного или архивного спринта.
+description: Рассчитывает и выводит статистику чистого рабочего времени по агентам и задачам для активного или архивного спринта.
 argument-hint: "[sprint-id]"
 disable-model-invocation: true
 ---
@@ -9,11 +9,13 @@ disable-model-invocation: true
 
 # Аналитика времени спринта (Sprint Stats)
 
+Скрипт строит сводную таблицу по агентам (`by_agent`) и детализацию по задачам с разбивкой времени по агентам. Legacy-задачи без `agent`/`by_agent` учитываются по полю `role`.
+
 Запусти скрипт подсчета статистики по задачам указанного спринта (`$ARGUMENTS`):
 
 ```bash
-PLUGIN_DIR="\({CLAUDE_PLUGIN_ROOT:-\)CURSOR_PLUGIN_ROOT}"
-python3 "\(PLUGIN_DIR/skills/sprint-stats/scripts/calc_stats.py" \)ARGUMENTS
+PLUGIN_DIR="${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}"
+python3 "$PLUGIN_DIR/skills/sprint-stats/scripts/calc_stats.py" $ARGUMENTS
 ```
 
 Выведи полученную Markdown-таблицу пользователю без искажения цифр.

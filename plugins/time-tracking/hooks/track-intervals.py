@@ -18,45 +18,81 @@ def extract_field(yaml_text: str, key: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+def get_block_lines(yaml_text: str, key: str):
+    lines = yaml_text.splitlines()
+    result = []
+    in_block = False
+    for line in lines:
+        if re.match(rf"^{re.escape(key)}\s*:", line):
+            in_block = True
+            rest = line.split(":", 1)[1].strip()
+            if rest and rest not in ("[]", "{}"):
+                result.append(rest)
+            continue
+        if in_block:
+            if line.startswith((" ", "\t")):
+                result.append(line)
+            elif not line.strip():
+                continue
+            else:
+                break
+    return result
+
+
 def parse_intervals(yaml_text: str):
     intervals = []
-    block_match = re.search(
-        r"^work_intervals:\s*\n((?:\s+-\s+.*\n?|\s+end:.*\n?)*)",
-        yaml_text,
-        re.MULTILINE,
-    )
-    if not block_match:
-        return intervals
-
-    current = {}
-    for line in block_match.group(1).splitlines():
+    current = None
+    for line in get_block_lines(yaml_text, "work_intervals"):
         s = line.strip()
-        if s.startswith("- start:"):
-            if current:
+        if s.startswith("- "):
+            if current is not None:
                 intervals.append(current)
-            val = s.split(":", 1)[1].strip().strip("\"'")
-            current = {"start": val}
-        elif s.startswith("end:") and current:
-            val = s.split(":", 1)[1].strip().strip("\"'")
-            current["end"] = val
-    if current:
+            current = {}
+            s = s[2:].strip()
+        if current is None or ":" not in s:
+            continue
+        key, value = s.split(":", 1)
+        current[key.strip().strip("'\"")] = value.strip().strip("'\"")
+    if current is not None:
         intervals.append(current)
     return intervals
 
 
+def parse_datetime(value: str):
+    try:
+        return datetime.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def interval_seconds(item) -> float:
+    if "start" not in item or "end" not in item:
+        return 0.0
+    t1 = parse_datetime(item["start"])
+    t2 = parse_datetime(item["end"])
+    if t1 is None or t2 is None:
+        return 0.0
+    try:
+        diff = (t2 - t1).total_seconds()
+    except TypeError:
+        return 0.0
+    return diff if diff > 0 else 0.0
+
+
 def calc_total_minutes(intervals) -> float:
-    total_sec = 0.0
-    for item in intervals:
-        if "start" in item and "end" in item:
-            try:
-                t1 = datetime.fromisoformat(item["start"])
-                t2 = datetime.fromisoformat(item["end"])
-                diff = (t2 - t1).total_seconds()
-                if diff > 0:
-                    total_sec += diff
-            except ValueError:
-                continue
+    total_sec = sum(interval_seconds(item) for item in intervals)
     return round(total_sec / 60.0, 2)
+
+
+def calc_by_agent(intervals, fallback_agent: str):
+    totals = {}
+    for item in intervals:
+        seconds = interval_seconds(item)
+        if seconds <= 0:
+            continue
+        agent = item.get("agent") or fallback_agent
+        totals[agent] = totals.get(agent, 0.0) + seconds / 60.0
+    return {agent: round(minutes, 2) for agent, minutes in totals.items()}
 
 
 def format_intervals_yaml(intervals) -> str:
@@ -67,7 +103,36 @@ def format_intervals_yaml(intervals) -> str:
         lines.append(f"  - start: \"{item['start']}\"")
         if "end" in item:
             lines.append(f"    end: \"{item['end']}\"")
+        if item.get("agent"):
+            safe_agent = item["agent"].replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f"    agent: \"{safe_agent}\"")
     return "\n".join(lines)
+
+
+def format_by_agent_yaml(by_agent) -> str:
+    if not by_agent:
+        return "by_agent: {}"
+    lines = ["by_agent:"]
+    for agent, minutes in by_agent.items():
+        safe_agent = agent.replace("\\", "\\\\").replace('"', '\\"')
+        lines.append(f"  \"{safe_agent}\": {minutes}")
+    return "\n".join(lines)
+
+
+def strip_field(yaml_text: str, key: str) -> str:
+    lines = yaml_text.splitlines()
+    result = []
+    skipping = False
+    for line in lines:
+        if re.match(rf"^{re.escape(key)}\s*:", line):
+            skipping = True
+            continue
+        if skipping:
+            if line.startswith((" ", "\t")):
+                continue
+            skipping = False
+        result.append(line)
+    return "\n".join(result)
 
 
 def main():
@@ -95,17 +160,37 @@ def main():
     if not status:
         return
 
+    role = extract_field(yaml_text, "role")
+    active_agent = extract_field(yaml_text, "active_agent")
+    has_active_agent_key = re.search(r"^active_agent\s*:", yaml_text, re.MULTILINE) is not None
+    active_agent_idle = has_active_agent_key and not active_agent
+    fallback_agent = active_agent or role or "unknown"
+
     intervals = parse_intervals(yaml_text)
     now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     changed = False
+    clear_active_agent = False
 
     if status == "in_progress":
-        if not intervals or "end" in intervals[-1]:
-            intervals.append({"start": now_iso})
+        if active_agent_idle:
+            if intervals and "end" not in intervals[-1] and intervals[-1].get("agent"):
+                intervals[-1]["end"] = now_iso
+                changed = True
+        elif not intervals or "end" in intervals[-1]:
+            intervals.append({"start": now_iso, "agent": fallback_agent})
             changed = True
+        else:
+            current_agent = intervals[-1].get("agent") or role or "unknown"
+            if active_agent and current_agent != active_agent:
+                intervals[-1]["end"] = now_iso
+                intervals.append({"start": now_iso, "agent": active_agent})
+                changed = True
     elif status in ("review", "blocked", "done"):
         if intervals and "end" not in intervals[-1]:
             intervals[-1]["end"] = now_iso
+            changed = True
+        if has_active_agent_key:
+            clear_active_agent = True
             changed = True
 
     if not changed:
@@ -113,23 +198,23 @@ def main():
 
     duration_min = calc_total_minutes(intervals)
     intervals_count = len(intervals)
+    by_agent = calc_by_agent(intervals, role or "unknown")
     intervals_block = format_intervals_yaml(intervals)
+    by_agent_block = format_by_agent_yaml(by_agent)
 
-    cleaned_yaml = re.sub(
-        r"^work_intervals:\s*(?:\[\]|\n(?:\s+-\s+.*\n?|\s+end:.*\n?)*)",
-        "",
-        yaml_text,
-        flags=re.MULTILINE,
-    )
-    cleaned_yaml = re.sub(r"^duration_min:.*\n?", "", cleaned_yaml, flags=re.MULTILINE)
-    cleaned_yaml = re.sub(r"^intervals_count:.*\n?", "", cleaned_yaml, flags=re.MULTILINE)
-    cleaned_yaml = cleaned_yaml.rstrip()
+    cleaned_yaml = yaml_text
+    for key in ("work_intervals", "duration_min", "intervals_count", "by_agent"):
+        cleaned_yaml = strip_field(cleaned_yaml, key)
+    if clear_active_agent:
+        cleaned_yaml = strip_field(cleaned_yaml, "active_agent")
+    cleaned_yaml = cleaned_yaml.strip()
 
     new_yaml = (
         f"{cleaned_yaml}\n"
         f"{intervals_block}\n"
         f"duration_min: {duration_min}\n"
-        f"intervals_count: {intervals_count}"
+        f"intervals_count: {intervals_count}\n"
+        f"{by_agent_block}"
     )
 
     with open(file_path, "w", encoding="utf-8") as f:
