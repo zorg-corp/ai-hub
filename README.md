@@ -125,13 +125,14 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
   * `tester` — покрытие закрытого списка `test_cases` (бюджет 3–6 кейсов) и прогон тестов.
   * `reviewer` — глубокое архитектурное и код-ревью диффа, проверка гигиены тестов и документации.
 * **Команды и скиллы (`/core-workflow:<skill>`):**
+  * `/core-workflow:create-task [--quick] <описание | @файл>` — проектирование и нарезка задач через `architect`; исходная постановка пользователя сохраняется дословно и неизменяемо в `.ai-workspace/reports/<sprint-id>/statements/<NNNN>-<slug>.md`, а отчёт-план и задачи ссылаются на неё.
   * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла coder → tester → reviewer с обработкой возвратов и автообновлением сводного отчёта спринта (`.ai-workspace/reports/<sprint-id>/sprint-report.md`) при закрытии очереди задач.
   * `/core-workflow:run-sprint [sprint-id]` — пакетный прогон всей очереди задач спринта через `run-task` с контролем зависимостей (`depends_on`) и автосборкой `sprint-report.md`.
   * `/core-workflow:systematic-debugging [описание бага]` — протокол пошагового поиска первопричины багов и падений тестов без хаотичных правок.
   * `/core-workflow:code-review [ветка | файл]` — ручное глубокое ревью текущего `git diff` перед коммитом.
   * `/core-workflow:adr-writer <название>` — создание записи об архитектурном решении в `docs/adr/`.
   * `/core-workflow:docs-sync [модуль]` — проверка и актуализация `docs/` при изменении контрактов или схемы БД.
-  * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/`.
+  * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/` (включая `reports/statements/`).
   * `/core-workflow:sprint-status [sprint-id]` — быстрая сводка прогресса спринта, блокеров и следующего шага по YAML-шапкам задач без изменения файлов.
 * **Фоновые справочники (подключаются автоматически):** `workspace-paths`, `work-queue`, `task-reports`.
 * **Хуки безопасности:** блокировка зависающих интерактивных CLI-команд (`PreToolUse: Bash`) и пробелов в путях создаваемых файлов (`PreToolUse: Write|Edit`).

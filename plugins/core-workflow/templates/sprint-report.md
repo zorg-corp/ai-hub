@@ -39,3 +39,8 @@ updated_at: "YYYY-MM-DD HH:MM"
 * Git-операции не выполнялись; изменения готовы к ручной проверке и коммиту.
 * Детальные отчеты по задачам: `<workspace-root>/reports/<sprint-id>/` (согласно `core-workflow:workspace-paths`).
 * Следующие шаги: <актуальные шаги: ADR, docs-sync, `/core-workflow:archive-sprint <sprint-id>`>.
+
+## 6. Исходные постановки
+
+* `<NNNN>` — [<slug>](statements/<NNNN>-<slug>.md).
+
