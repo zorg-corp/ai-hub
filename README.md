@@ -126,20 +126,21 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
   * `reviewer` — глубокое архитектурное и код-ревью диффа, проверка гигиены тестов и документации.
 * **Команды и скиллы (`/core-workflow:<skill>`):**
   * `/core-workflow:create-task [--quick] [--sprint=<sprint-id>] <описание | @файл>` — проектирование и нарезка задач через `architect`; исходная постановка пользователя сохраняется дословно и неизменяемо в `.ai-workspace/reports/<sprint-id>/statements/<NNNN>-<slug>.md`, а отчёт-план и задачи ссылаются на неё. Без `--sprint` спринт определяется детерминированно: единственный активный спринт используется, при их отсутствии создаётся новый `sprint-NN` с автоинкрементом; при нескольких активных спринтах команда останавливается и просит уточнить `<sprint-id>`.
-  * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла coder → tester → reviewer с обработкой возвратов и автообновлением сводного отчёта спринта (`.ai-workspace/reports/<sprint-id>/sprint-report.md`) при закрытии очереди задач.
+  * `/core-workflow:run-task [sprint-id/NNNN]` — автоматическая оркестрация цикла coder → tester → reviewer с обработкой возвратов и автообновлением сводного отчёта спринта (`.ai-workspace/reports/<sprint-id>/sprint-report.md`) при закрытии очереди задач, включая опциональный раздел «Затраченное время» (делегирование в `time-tracking` или fallback по YAML-шапкам).
   * `/core-workflow:run-sprint [sprint-id]` — пакетный прогон всей очереди задач спринта через `run-task` с контролем зависимостей (`depends_on`) и автосборкой `sprint-report.md`.
   * `/core-workflow:systematic-debugging [описание бага]` — протокол пошагового поиска первопричины багов и падений тестов без хаотичных правок.
   * `/core-workflow:code-review [ветка | файл]` — ручное глубокое ревью текущего `git diff` перед коммитом.
   * `/core-workflow:adr-writer <название>` — создание записи об архитектурном решении в `docs/adr/`.
   * `/core-workflow:docs-sync [модуль]` — проверка и актуализация `docs/` при изменении контрактов или схемы БД.
-  * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/` (включая `reports/statements/`).
-  * `/core-workflow:sprint-status [sprint-id]` — быстрая сводка прогресса спринта, блокеров и следующего шага по YAML-шапкам задач без изменения файлов.
+  * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` (включая опциональный раздел «Затраченное время») и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/` (включая `reports/statements/`).
+  * `/core-workflow:sprint-status [sprint-id]` — быстрая сводка прогресса спринта, блокеров, затраченного времени (колонка «Время» по `duration_min` / `intervals_count`) и следующего шага по YAML-шапкам задач без изменения файлов.
 * **Фоновые справочники (подключаются автоматически):** `workspace-paths`, `work-queue`, `task-reports`.
 * **Хуки безопасности:** блокировка зависающих интерактивных CLI-команд (`PreToolUse: Bash`) и пробелов в путях создаваемых файлов (`PreToolUse: Write|Edit`).
 
 ### 2. `time-tracking` (опционально)
 * **Хук `PostToolUse`:** автоматически записывает чистые рабочие интервалы (`work_intervals`, `duration_min`, `intervals_count`) в YAML-шапку файла задачи при смене статуса `in_progress` ↔ `review`/`blocked`/`done`.
 * **Команда `/time-tracking:sprint-stats [sprint-id]`:** выводит сводную таблицу затрат времени по ролям и задачам для активного или архивного спринта.
+* **Интеграция с `core-workflow`:** при формировании `sprint-report.md` и архивного `summary.md` `architect` сначала использует аналитику `time-tracking` (если плагин доступен), а при его отсутствии рассчитывает сводку по полям `duration_min` / `intervals_count` из YAML-шапок задач. Без данных о времени раздел не создаётся, а `core-workflow` работает полностью автономно.
 
 ### 3. `symfony-ddd` (опционально, `--stack=symfony`)
 * **Агент:** `@agent-symfony-ddd:security-reviewer` (аудит IDOR, Voters, SQLi/DQLi, DTO и секретов).
