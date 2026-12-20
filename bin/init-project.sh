@@ -353,23 +353,25 @@ fi
 
 # Update plugins
 if command -v claude >/dev/null 2>&1; then
-  if [[ "$LOCAL_MODE" == "true" ]]; then
-    MARKETPLACE_SOURCE="$HUB_ROOT"
-  else
-    MARKETPLACE_SOURCE="$REPO_SLUG"
-  fi
-
   (
     cd "$TARGET_DIR"
     claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
-    claude plugin marketplace add "$MARKETPLACE_SOURCE" >/dev/null 2>&1 || true
+
+    if [[ "$LOCAL_MODE" == "true" ]]; then
+      claude plugin marketplace add "$HUB_ROOT" >/dev/null 2>&1 || true
+    elif [[ "$REPO_REF" != "main" ]]; then
+      claude plugin marketplace add "$REPO_SLUG" --ref "$REPO_REF" >/dev/null 2>&1 || true
+    else
+      claude plugin marketplace add "$REPO_SLUG" >/dev/null 2>&1 || true
+    fi
+
     claude plugin marketplace update ai-hub >/dev/null 2>&1 || true
 
     IFS=',' read -ra PLUGIN_ARR <<< "$PLUGINS"
     for p in "${PLUGIN_ARR[@]}"; do
       p="$(echo "$p" | xargs)"
       if [[ -n "$p" ]]; then
-        claude plugin install "${p}@ai-hub" --scope project
+        claude plugin install "${p}@ai-hub" --scope project || echo "Warning: failed to install ${p}@ai-hub now" >&2
       fi
     done
 
@@ -380,20 +382,22 @@ if command -v claude >/dev/null 2>&1; then
   )
 fi
 
-python3 - <<'EOF' "$TARGET_DIR" "$LOCAL_MODE" "$HUB_ROOT" "$REPO_SLUG"
+# Restore extraKnownMarketplaces after claude plugin install (which resets it)
+python3 - <<'EOF' "$TARGET_DIR" "$LOCAL_MODE" "$HUB_ROOT" "$REPO_SLUG" "$REPO_REF"
 import json, os, sys
 
-target_dir, local_mode, hub_root, repo_slug = sys.argv[1:]
+target_dir, local_mode, hub_root, repo_slug, repo_ref = sys.argv[1:]
 settings_path = os.path.join(target_dir, ".claude/settings.json")
 
 with open(settings_path, "r", encoding="utf-8") as f:
     data = json.load(f)
 
-source = (
-    {"source": "directory", "path": hub_root}
-    if local_mode == "true"
-    else {"source": "github", "repo": repo_slug}
-)
+if local_mode == "true":
+    source = {"source": "directory", "path": hub_root}
+else:
+    source = {"source": "github", "repo": repo_slug}
+    if repo_ref != "main":
+        source["ref"] = repo_ref
 
 new_data = {"extraKnownMarketplaces": {"ai-hub": {"source": source}}}
 for k, v in data.items():
