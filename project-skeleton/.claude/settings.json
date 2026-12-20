@@ -27,7 +27,8 @@
       "Read(.claude/**)",
       "Read(.ai-workspace/**)",
       "Write(.ai-workspace/**)",
-      "Edit(.ai-workspace/**)"
+      "Edit(.ai-workspace/**)",
+      "mcp__plugin_context7_context7__*"
     ],
     "deny": [
       "Read(.env)",

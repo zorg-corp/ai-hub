@@ -11,6 +11,7 @@ MODULES=""
 CLIENTS=""
 TIME_TRACKING="false"
 LOCAL_MODE="false"
+WITH_CONTEXT7="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -66,12 +67,16 @@ while [[ $# -gt 0 ]]; do
       TIME_TRACKING="true"
       shift
       ;;
+    --context7)
+      WITH_CONTEXT7="true"
+      shift
+      ;;
     --local)
       LOCAL_MODE="true"
       shift
       ;;
     -h|--help)
-      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--local] [--ref=branch]"
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--context7] [--local] [--ref=branch]"
       exit 0
       ;;
     -*)
@@ -101,11 +106,24 @@ if [[ "$LOCAL_MODE" == "true" && -z "$HUB_ROOT" ]]; then
   exit 1
 fi
 
-if [[ -z "$TARGET_DIR" ]]; then
+if [[ -n "$TARGET_DIR" ]]; then
+  if [[ -e "$TARGET_DIR" && ! -d "$TARGET_DIR" ]]; then
+    echo "Error: target path '${TARGET_DIR}' exists and is not a directory." >&2
+    exit 1
+  fi
+  if [[ -d "$TARGET_DIR" && -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
+    echo "Error: target directory '${TARGET_DIR}' already exists and is not empty." >&2
+    exit 1
+  fi
+  mkdir -p "$TARGET_DIR"
+else
   TARGET_DIR="."
+  if [[ -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
+    echo "Error: current directory is not empty. Specify a new directory path or run in an empty directory." >&2
+    exit 1
+  fi
 fi
 
-mkdir -p "$TARGET_DIR"
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
 PROJECT_NAME="$(basename "$TARGET_DIR")"
 
@@ -195,6 +213,10 @@ fi
 
 if [[ "$TIME_TRACKING" == "true" ]]; then
   PLUGINS="${PLUGINS},time-tracking"
+fi
+
+if [[ "$WITH_CONTEXT7" == "true" ]]; then
+  PLUGINS="${PLUGINS},context7"
 fi
 
 STACK_LABEL_STR="Не указан"
@@ -327,6 +349,35 @@ if git diff --cached --name-only | grep -q ' '; then
 fi
 HOOK
   chmod +x "$HOOK_FILE"
+fi
+
+# Update plugins
+if command -v claude >/dev/null 2>&1; then
+  if [[ "$LOCAL_MODE" == "true" ]]; then
+    MARKETPLACE_SOURCE="$HUB_ROOT"
+  else
+    MARKETPLACE_SOURCE="$REPO_SLUG"
+  fi
+
+  (
+    cd "$TARGET_DIR"
+    claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
+    claude plugin marketplace add "$MARKETPLACE_SOURCE" >/dev/null 2>&1 || true
+    claude plugin marketplace update ai-hub >/dev/null 2>&1 || true
+
+    IFS=',' read -ra PLUGIN_ARR <<< "$PLUGINS"
+    for p in "${PLUGIN_ARR[@]}"; do
+      p="$(echo "$p" | xargs)"
+      if [[ -n "$p" ]]; then
+        claude plugin install "${p}@ai-hub" --scope project
+      fi
+    done
+
+    if [[ "$WITH_CONTEXT7" == "true" && -n "${CONTEXT7_API_KEY:-}" ]]; then
+      claude mcp add --transport http --scope project context7 https://mcp.context7.com/mcp \
+        --header "CONTEXT7_API_KEY: \${CONTEXT7_API_KEY}" >/dev/null 2>&1 || true
+    fi
+  )
 fi
 
 echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE})"
