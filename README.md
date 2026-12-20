@@ -63,7 +63,7 @@ ai-hub/
 ## Быстрый старт: подключение нового проекта
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- --stack=go --time-tracking
+curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- --stack=go
 ```
 
 ### Указать набор модулей:
@@ -73,15 +73,19 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
   --stack=go \
   --modules="api-gateway,order-service,billing-service" \
   --client="api-gateway" \
-  --time-tracking
+  --time-tracking \
+  --context7
 ```
 
-### Варианты инициализации:
-* `--stack=symfony --time-tracking` PHP / Symfony проект с учетом времени
+### Доступные опции:
+* `--stack=symfony` PHP / Symfony проект
 * `--stack=go` Go-сервис или CLI-утилита
 * `--stack=frontend` Фронтенд-приложение (Angular / Vue / React / TS)
-* `--stack=go,frontend --time-tracking` Монорепозиторий с несколькими стеками
+* `--stack=go,frontend` Монорепозиторий с несколькими стеками
 * `--stack=ml` ML / RecSys проект с трекингом экспериментов
+* `--time-tracking` Учёт времени
+* `--context7` MCP Context7 для получения актуальной документации библиотек
+* `--modules` Модули в проекте
 
 ### Локальная инициализация:
 

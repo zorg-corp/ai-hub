@@ -1,0 +1,9 @@
+{
+  "name": "context7",
+  "version": "1.0.2",
+  "description": "Интеграция MCP Context7 для получения актуальной документации библиотек, SDK и фреймворков агентами",
+  "author": {
+    "name": "zorg-corp"
+  },
+  "license": "MIT"
+}

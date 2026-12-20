@@ -11,6 +11,7 @@ MODULES=""
 CLIENTS=""
 TIME_TRACKING="false"
 LOCAL_MODE="false"
+WITH_CONTEXT7="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -66,12 +67,16 @@ while [[ $# -gt 0 ]]; do
       TIME_TRACKING="true"
       shift
       ;;
+    --context7)
+      WITH_CONTEXT7="true"
+      shift
+      ;;
     --local)
       LOCAL_MODE="true"
       shift
       ;;
     -h|--help)
-      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--local] [--ref=branch]"
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--context7] [--local] [--ref=branch]"
       exit 0
       ;;
     -*)
@@ -101,11 +106,24 @@ if [[ "$LOCAL_MODE" == "true" && -z "$HUB_ROOT" ]]; then
   exit 1
 fi
 
-if [[ -z "$TARGET_DIR" ]]; then
+if [[ -n "$TARGET_DIR" ]]; then
+  if [[ -e "$TARGET_DIR" && ! -d "$TARGET_DIR" ]]; then
+    echo "Error: target path '${TARGET_DIR}' exists and is not a directory." >&2
+    exit 1
+  fi
+  if [[ -d "$TARGET_DIR" && -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
+    echo "Error: target directory '${TARGET_DIR}' already exists and is not empty." >&2
+    exit 1
+  fi
+  mkdir -p "$TARGET_DIR"
+else
   TARGET_DIR="."
+  if [[ -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]]; then
+    echo "Error: current directory is not empty. Specify a new directory path or run in an empty directory." >&2
+    exit 1
+  fi
 fi
 
-mkdir -p "$TARGET_DIR"
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
 PROJECT_NAME="$(basename "$TARGET_DIR")"
 
@@ -195,6 +213,10 @@ fi
 
 if [[ "$TIME_TRACKING" == "true" ]]; then
   PLUGINS="${PLUGINS},time-tracking"
+fi
+
+if [[ "$WITH_CONTEXT7" == "true" ]]; then
+  PLUGINS="${PLUGINS},context7"
 fi
 
 STACK_LABEL_STR="Не указан"
@@ -328,5 +350,70 @@ fi
 HOOK
   chmod +x "$HOOK_FILE"
 fi
+
+# Update plugins
+if command -v claude >/dev/null 2>&1; then
+  (
+    cd "$TARGET_DIR"
+    claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
+
+    TMP_HUB_DIR=""
+    if [[ "$LOCAL_MODE" == "true" ]]; then
+      claude plugin marketplace add "$HUB_ROOT"
+    elif [[ "$REPO_REF" != "main" ]]; then
+      TMP_HUB_DIR="$(mktemp -d)"
+      git clone --depth 1 --branch "$REPO_REF" "https://github.com/${REPO_SLUG}.git" "$TMP_HUB_DIR"
+      claude plugin marketplace add "$TMP_HUB_DIR"
+    else
+      claude plugin marketplace add "$REPO_SLUG"
+    fi
+
+    IFS=',' read -ra PLUGIN_ARR <<< "$PLUGINS"
+    for p in "${PLUGIN_ARR[@]}"; do
+      p="$(echo "$p" | xargs)"
+      if [[ -n "$p" ]]; then
+        claude plugin install "${p}@ai-hub" --scope project
+      fi
+    done
+
+    if [[ -n "$TMP_HUB_DIR" ]]; then
+      claude plugin marketplace remove ai-hub >/dev/null 2>&1 || true
+      claude plugin marketplace add "$REPO_SLUG" >/dev/null 2>&1 || true
+      rm -rf "$TMP_HUB_DIR"
+    fi
+
+    if [[ "$WITH_CONTEXT7" == "true" && -n "${CONTEXT7_API_KEY:-}" ]]; then
+      claude mcp add --transport http --scope project context7 https://mcp.context7.com/mcp \
+        --header "CONTEXT7_API_KEY: \${CONTEXT7_API_KEY}" >/dev/null 2>&1 || true
+    fi
+  )
+fi
+
+# Restore extraKnownMarketplaces after claude plugin install (which resets it)
+python3 - <<'EOF' "$TARGET_DIR" "$LOCAL_MODE" "$HUB_ROOT" "$REPO_SLUG" "$REPO_REF"
+import json, os, sys
+
+target_dir, local_mode, hub_root, repo_slug, repo_ref = sys.argv[1:]
+settings_path = os.path.join(target_dir, ".claude/settings.json")
+
+with open(settings_path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+if local_mode == "true":
+    source = {"source": "directory", "path": hub_root}
+else:
+    source = {"source": "github", "repo": repo_slug}
+    if repo_ref != "main":
+        source["ref"] = repo_ref
+
+new_data = {"extraKnownMarketplaces": {"ai-hub": {"source": source}}}
+for k, v in data.items():
+    if k != "extraKnownMarketplaces":
+        new_data[k] = v
+
+with open(settings_path, "w", encoding="utf-8") as f:
+    json.dump(new_data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+EOF
 
 echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE})"

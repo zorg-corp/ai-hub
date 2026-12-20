@@ -40,6 +40,12 @@
       "source": "./plugins/ml-engineering",
       "description": "ML Engineering workflow for ranking, matching systems, PySpark ETL, MLflow experiments, and Docker Compose environments",
       "defaultEnabled": false
+    },
+    {
+      "name": "context7",
+      "source": "./plugins/context7",
+      "description": "Интеграция MCP Context7 для получения актуальной документации библиотек, SDK и фреймворков агентами",
+      "version": "1.0.0"
     }
   ]
 }
