@@ -2,7 +2,9 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,6 +63,13 @@ func (state *memoryState) setVerdict(sprint model.SprintID, task model.TaskID, r
 	state.verdicts[verdictKey(sprint, task, role)] = verdict
 }
 
+func (state *memoryState) ResetVerdict(_ context.Context, sprint model.SprintID, task model.TaskID, role model.Role) error {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	delete(state.verdicts, verdictKey(sprint, task, role))
+	return nil
+}
+
 func verdictKey(sprint model.SprintID, task model.TaskID, role model.Role) string {
 	return string(sprint) + "/" + string(task) + "/" + string(role)
 }
@@ -98,19 +107,21 @@ type scriptedAgent struct {
 	mu      sync.Mutex
 	roles   []model.Role
 	handler func(ctx context.Context, request engine.AgentRequest) error
+	result  engine.AgentResult
 }
 
 func (agent *scriptedAgent) Run(ctx context.Context, request engine.AgentRequest) (engine.AgentResult, error) {
 	agent.mu.Lock()
 	agent.roles = append(agent.roles, request.Role)
 	handler := agent.handler
+	result := agent.result
 	agent.mu.Unlock()
 	if handler != nil {
 		if err := handler(ctx, request); err != nil {
-			return engine.AgentResult{}, err
+			return result, err
 		}
 	}
-	return engine.AgentResult{}, nil
+	return result, nil
 }
 
 func (agent *scriptedAgent) roleList() []model.Role {
@@ -234,6 +245,29 @@ func (state storeState) Verdict(_ context.Context, sprint model.SprintID, task m
 		return "", fmt.Errorf("store state: verdict is missing in %s", path)
 	}
 	return raw.Verdict, nil
+}
+
+func (state storeState) ResetVerdict(_ context.Context, sprint model.SprintID, task model.TaskID, role model.Role) error {
+	directory, err := verdictDirectory(role)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(state.root, ".ai-workspace", "reports", string(sprint), directory, string(task)+".md")
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("store state: inspect verdict %s: %w", path, err)
+	}
+	archive := filepath.Join(state.root, ".ai-workspace", "reports", string(sprint), directory, "archive")
+	if err := os.MkdirAll(archive, 0o755); err != nil {
+		return fmt.Errorf("store state: create verdict archive %s: %w", archive, err)
+	}
+	target := filepath.Join(archive, fmt.Sprintf("%s-attempt-%d-merge-%d.md", task, 0, 0))
+	if err := os.Rename(path, target); err != nil {
+		return fmt.Errorf("store state: archive verdict %s: %w", path, err)
+	}
+	return nil
 }
 
 func verdictDirectory(role model.Role) (string, error) {

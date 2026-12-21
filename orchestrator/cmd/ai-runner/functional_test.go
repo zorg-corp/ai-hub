@@ -130,7 +130,7 @@ func TestFunctionalUsageErrors(t *testing.T) {
 		{name: "missing workspace", args: []string{"run", "--sprint=sprint-01", "--workspace=" + missing}},
 		{name: "invalid config", args: []string{"run", "--sprint=sprint-01", "--workspace=" + workspace, "--config=" + invalidConfig}},
 		{name: "unknown flag", args: []string{"run", "--sprint=sprint-01", "--bogus"}},
-		{name: "daemon unknown flag", args: []string{"daemon", "--sprint=sprint-01", "--config=cfg.yaml"}},
+		{name: "daemon unknown flag", args: []string{"daemon", "--sprint=sprint-01", "--bogus"}},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -205,6 +205,78 @@ func TestFunctionalDaemonHandlesTaskAndStopsOnSIGTERM(t *testing.T) {
 	}
 }
 
+func TestFunctionalDaemonUsesConfigAndWorkspaceFlags(t *testing.T) {
+	t.Parallel()
+	binary := buildBinary(t)
+	workspace := t.TempDir()
+	configDirectory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(configDirectory, "ai-runner.yaml"), []byte("project_id: sample\n"), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	command := exec.Command(binary, "daemon", "--sprint=sprint-01", "--interval=50ms", "--workspace="+workspace, "--config=ai-runner.yaml")
+	command.Dir = configDirectory
+	command.Env = withoutEnv(os.Environ(), "AI_WORKSPACE_ROOT")
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdoutPipe, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	if err := command.Start(); err != nil {
+		t.Fatalf("start daemon: %v", err)
+	}
+	pid := command.Process.Pid
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_ = command.Wait()
+	}()
+
+	lines := make(chan string, 64)
+	go func() {
+		scanner := bufio.NewScanner(stdoutPipe)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+		close(lines)
+	}()
+
+	line := waitForLine(t, lines, "ai-runner daemon:", 10*time.Second)
+	if !strings.Contains(line, "workspace="+workspace) {
+		t.Fatalf("startup line does not use --workspace:\n%s", line)
+	}
+	if !strings.Contains(line, "project_id=sample") {
+		t.Fatalf("startup line does not use --config:\n%s", line)
+	}
+
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal daemon: %v", err)
+	}
+	wait := make(chan error, 1)
+	go func() {
+		wait <- command.Wait()
+	}()
+	select {
+	case waitErr := <-wait:
+		finished = true
+		if waitErr != nil {
+			t.Fatalf("wait daemon: %v\nstderr:\n%s", waitErr, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("daemon did not stop after SIGTERM\nstderr:\n%s", stderr.String())
+	}
+
+	if err := syscall.Kill(-pid, 0); err == nil {
+		t.Fatalf("daemon left orphan processes in group %d", pid)
+	} else if !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("inspect process group %d: %v", pid, err)
+	}
+}
+
 func buildBinary(t *testing.T) string {
 	t.Helper()
 	output := filepath.Join(t.TempDir(), "ai-runner")
@@ -253,7 +325,7 @@ func runBinary(t *testing.T, binary string, dir string, env []string, args ...st
 	return "", "", -1
 }
 
-func waitForLine(t *testing.T, lines <-chan string, substring string, timeout time.Duration) {
+func waitForLine(t *testing.T, lines <-chan string, substring string, timeout time.Duration) string {
 	t.Helper()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -264,7 +336,7 @@ func waitForLine(t *testing.T, lines <-chan string, substring string, timeout ti
 				t.Fatalf("output closed before %q", substring)
 			}
 			if strings.Contains(line, substring) {
-				return
+				return line
 			}
 		case <-timer.C:
 			t.Fatalf("timed out waiting for %q", substring)

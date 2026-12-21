@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/fsm"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
@@ -25,6 +26,10 @@ const (
 	PayloadMergeAttempts = "merge_attempts"
 	PayloadVerdict       = "verdict"
 	PayloadReason        = "reason"
+	PayloadExitCode      = "exit_code"
+	PayloadStderr        = "stderr"
+
+	maxStderrBytes = 4096
 )
 
 var (
@@ -94,6 +99,11 @@ type taskProgress struct {
 	FinishedSteps int
 	LastStepRole  model.Role
 	LastVerdict   string
+}
+
+type stepDiagnostics struct {
+	ExitCode int
+	Stderr   string
 }
 
 type Engine struct {
@@ -230,6 +240,11 @@ func (engine *Engine) reset(events []model.Event) {
 				progress.Open--
 			}
 			progress.FinishedSteps++
+			switch payloadString(event.Payload, PayloadVerdict) {
+			case fsm.VerdictMergeConflict, fsm.VerdictMergeChecksFailed:
+				progress.LastStepRole = ""
+				progress.LastVerdict = ""
+			}
 		case scheduler.EventTaskFinished:
 			if progress.Open > 0 {
 				progress.Open--
@@ -304,26 +319,34 @@ func (engine *Engine) step(ctx context.Context, task model.Task) (model.Status, 
 			state = nextState(state, transition)
 		case fsm.StateCoding, fsm.StateRework, fsm.StateTesting, fsm.StateSecurityReview, fsm.StateCodeReview:
 			role := stepRole(state.State)
-			result, headerStatus, err := engine.executeStep(ctx, task, role, state)
+			result, headerStatus, diagnostics, err := engine.executeStep(ctx, task, role, state)
 			if err != nil {
-				emitErr := engine.emitStepFinished(ctx, task, role, model.StatusBlocked, state, "", err.Error())
-				return engine.block(ctx, task, state, errors.Join(err, emitErr).Error())
+				failureErr := stepFailureError(err, diagnostics)
+				emitErr := engine.emitStepFinished(ctx, task, role, model.StatusBlocked, state, "", failureErr.Error(), diagnostics)
+				return engine.block(ctx, task, state, errors.Join(failureErr, emitErr).Error())
 			}
 			transition := fsm.Next(state, result)
 			if transition.Err != nil {
-				emitErr := engine.emitStepFinished(ctx, task, role, headerStatus, state, result.Verdict, transition.Err.Error())
+				emitErr := engine.emitStepFinished(ctx, task, role, headerStatus, state, result.Verdict, transition.Err.Error(), diagnostics)
 				return engine.block(ctx, task, state, errors.Join(transition.Err, emitErr).Error())
 			}
 			state = nextState(state, transition)
 			engine.saveProgress(task.ID, state)
-			if err := engine.emitStepFinished(ctx, task, role, headerStatus, state, result.Verdict, ""); err != nil {
+			if err := engine.emitStepFinished(ctx, task, role, headerStatus, state, result.Verdict, "", diagnostics); err != nil {
 				return engine.block(ctx, task, state, err.Error())
 			}
 			if state.State == fsm.StateBlocked {
 				return engine.block(ctx, task, state, stepBlockReason(result))
 			}
 		case fsm.StateMerging:
-			return engine.merge(ctx, task, state)
+			next, status, err := engine.merge(ctx, task, state)
+			if err != nil {
+				return status, err
+			}
+			if status != "" {
+				return status, nil
+			}
+			state = next
 		case fsm.StateDone:
 			engine.saveProgress(task.ID, state)
 			return model.StatusDone, nil
@@ -335,10 +358,15 @@ func (engine *Engine) step(ctx context.Context, task model.Task) (model.Status, 
 	}
 }
 
-func (engine *Engine) executeStep(ctx context.Context, task model.Task, role model.Role, state fsm.TaskState) (model.StepResult, model.Status, error) {
+func (engine *Engine) executeStep(ctx context.Context, task model.Task, role model.Role, state fsm.TaskState) (model.StepResult, model.Status, *stepDiagnostics, error) {
 	workspace, err := engine.workspace(ctx, task)
 	if err != nil {
-		return model.StepResult{}, model.StatusBlocked, err
+		return model.StepResult{}, model.StatusBlocked, nil, err
+	}
+	if role != model.RoleCoder {
+		if err := engine.deps.State.ResetVerdict(ctx, task.Sprint, task.ID, role); err != nil {
+			return model.StepResult{}, model.StatusBlocked, nil, fmt.Errorf("engine: task %s %s reset verdict: %w", task.ID, role, err)
+		}
 	}
 	if err := engine.emit(ctx, model.Event{
 		Event:    EventStepStarted,
@@ -351,9 +379,9 @@ func (engine *Engine) executeStep(ctx context.Context, task model.Task, role mod
 			PayloadMergeAttempts: state.MergeAttempts,
 		},
 	}); err != nil {
-		return model.StepResult{}, model.StatusBlocked, err
+		return model.StepResult{}, model.StatusBlocked, nil, err
 	}
-	_, runErr := engine.deps.Agent.Run(ctx, AgentRequest{
+	agentResult, runErr := engine.deps.Agent.Run(ctx, AgentRequest{
 		Sprint:        task.Sprint,
 		Task:          task.ID,
 		Role:          role,
@@ -361,15 +389,16 @@ func (engine *Engine) executeStep(ctx context.Context, task model.Task, role mod
 		StatementPath: task.StatementPath,
 		ReportPath:    task.ReportPath,
 	})
+	diagnostics := &stepDiagnostics{ExitCode: agentResult.ExitCode, Stderr: agentResult.Stderr}
 	status, statusErr := engine.deps.State.Status(ctx, task.Sprint, task.ID)
 	if statusErr != nil {
-		return model.StepResult{}, model.StatusBlocked, fmt.Errorf("engine: task %s: %w", task.ID, statusErr)
+		return model.StepResult{}, model.StatusBlocked, diagnostics, fmt.Errorf("engine: task %s: %w", task.ID, statusErr)
 	}
 	step, verifyErr := engine.verifyStep(ctx, task, role, status, runErr)
 	if verifyErr != nil {
-		return model.StepResult{}, model.StatusBlocked, verifyErr
+		return model.StepResult{}, model.StatusBlocked, diagnostics, verifyErr
 	}
-	return step, status, nil
+	return step, status, diagnostics, nil
 }
 
 func (engine *Engine) verifyStep(ctx context.Context, task model.Task, role model.Role, status model.Status, runErr error) (model.StepResult, error) {
@@ -397,11 +426,11 @@ func (engine *Engine) verifyStep(ctx context.Context, task model.Task, role mode
 	return model.StepResult{Role: role, Status: model.StatusInProgress, Verdict: normalized}, nil
 }
 
-func (engine *Engine) merge(ctx context.Context, task model.Task, state fsm.TaskState) (model.Status, error) {
-	state.MergeAttempts++
-	engine.saveProgress(task.ID, state)
+func (engine *Engine) merge(ctx context.Context, task model.Task, state fsm.TaskState) (fsm.TaskState, model.Status, error) {
+	attempt := state.MergeAttempts + 1
 	if err := engine.ensureStatus(ctx, task, model.StatusInProgress); err != nil {
-		return engine.block(ctx, task, state, fmt.Sprintf("merge: set %s: %v", model.StatusInProgress, err))
+		status, blockErr := engine.block(ctx, task, state, fmt.Sprintf("merge: set %s: %v", model.StatusInProgress, err))
+		return state, status, blockErr
 	}
 	if err := engine.emit(ctx, model.Event{
 		Event:    EventMergeStarted,
@@ -411,24 +440,66 @@ func (engine *Engine) merge(ctx context.Context, task model.Task, state fsm.Task
 		Status:   model.StatusInProgress,
 		Payload: map[string]any{
 			PayloadAttempts:      state.Attempts,
-			PayloadMergeAttempts: state.MergeAttempts,
+			PayloadMergeAttempts: attempt,
 		},
 	}); err != nil {
-		return engine.block(ctx, task, state, err.Error())
+		status, blockErr := engine.block(ctx, task, state, err.Error())
+		return state, status, blockErr
 	}
 	merged, mergeErr := engine.deps.Merger.Merge(ctx, task.Sprint, task.ID)
+	if mergeErr == nil && merged.Outcome == MergeRework {
+		return engine.reworkMerge(ctx, task, state, merged)
+	}
+	if mergeErr == nil && merged.Outcome == MergeMerged {
+		return engine.finishMerge(ctx, task, state, merged, attempt)
+	}
 	reason := mergeFailure(merged, mergeErr)
-	if reason != "" {
-		emitErr := engine.emitMergeFinished(ctx, task, state, model.StatusBlocked, reason)
-		return engine.block(ctx, task, state, errors.Join(errors.New(reason), emitErr).Error())
+	emitErr := engine.emitMergeFinished(ctx, task, state, model.StatusBlocked, "", reason, attempt)
+	status, blockErr := engine.block(ctx, task, state, errors.Join(errors.New(reason), emitErr).Error())
+	return state, status, blockErr
+}
+
+func (engine *Engine) finishMerge(ctx context.Context, task model.Task, state fsm.TaskState, merged MergeResult, attempt int) (fsm.TaskState, model.Status, error) {
+	transition := fsm.Next(state, model.StepResult{Verdict: fsm.VerdictMergeSuccess})
+	if transition.Err != nil {
+		emitErr := engine.emitMergeFinished(ctx, task, state, model.StatusBlocked, "", transition.Err.Error(), attempt)
+		status, blockErr := engine.block(ctx, task, state, errors.Join(transition.Err, emitErr).Error())
+		return state, status, blockErr
 	}
+	next := nextState(state, transition)
+	engine.saveProgress(task.ID, next)
 	if err := engine.ensureStatus(ctx, task, model.StatusDone); err != nil {
-		return engine.block(ctx, task, state, fmt.Sprintf("merge: set %s: %v", model.StatusDone, err))
+		status, blockErr := engine.block(ctx, task, next, fmt.Sprintf("merge: set %s: %v", model.StatusDone, err))
+		return next, status, blockErr
 	}
-	if err := engine.emitMergeFinished(ctx, task, state, model.StatusDone, ""); err != nil {
-		return engine.block(ctx, task, state, err.Error())
+	if err := engine.emitMergeFinished(ctx, task, next, model.StatusDone, fsm.VerdictMergeSuccess, strings.TrimSpace(merged.Reason), attempt); err != nil {
+		status, blockErr := engine.block(ctx, task, next, err.Error())
+		return next, status, blockErr
 	}
-	return model.StatusDone, nil
+	return next, model.StatusDone, nil
+}
+
+func (engine *Engine) reworkMerge(ctx context.Context, task model.Task, state fsm.TaskState, merged MergeResult) (fsm.TaskState, model.Status, error) {
+	verdict := mergeVerdict(merged.Failure)
+	transition := fsm.Next(state, model.StepResult{Verdict: verdict})
+	if transition.Err != nil {
+		emitErr := engine.emitMergeFinished(ctx, task, state, model.StatusBlocked, verdict, merged.Reason, state.MergeAttempts+1)
+		status, blockErr := engine.block(ctx, task, state, errors.Join(transition.Err, emitErr).Error())
+		return state, status, blockErr
+	}
+	next := nextState(state, transition)
+	engine.saveProgress(task.ID, next)
+	reason := mergeReworkReason(merged.Reason, verdict)
+	if next.State == fsm.StateBlocked {
+		emitErr := engine.emitMergeFinished(ctx, task, next, model.StatusBlocked, verdict, reason, next.MergeAttempts)
+		status, blockErr := engine.block(ctx, task, next, errors.Join(errors.New(reason), emitErr).Error())
+		return next, status, blockErr
+	}
+	if err := engine.emitMergeFinished(ctx, task, next, model.StatusInProgress, verdict, reason, next.MergeAttempts); err != nil {
+		status, blockErr := engine.block(ctx, task, next, err.Error())
+		return next, status, blockErr
+	}
+	return next, "", nil
 }
 
 func (engine *Engine) block(ctx context.Context, task model.Task, state fsm.TaskState, reason string) (model.Status, error) {
@@ -486,7 +557,7 @@ func (engine *Engine) result(scheduled scheduler.Result) Result {
 	return result
 }
 
-func (engine *Engine) emitStepFinished(ctx context.Context, task model.Task, role model.Role, status model.Status, state fsm.TaskState, verdict string, reason string) error {
+func (engine *Engine) emitStepFinished(ctx context.Context, task model.Task, role model.Role, status model.Status, state fsm.TaskState, verdict string, reason string, diagnostics *stepDiagnostics) error {
 	payload := map[string]any{
 		PayloadAttempts:      state.Attempts,
 		PayloadMergeAttempts: state.MergeAttempts,
@@ -496,6 +567,10 @@ func (engine *Engine) emitStepFinished(ctx context.Context, task model.Task, rol
 	}
 	if reason != "" {
 		payload[PayloadReason] = reason
+	}
+	if diagnostics != nil {
+		payload[PayloadExitCode] = diagnostics.ExitCode
+		payload[PayloadStderr] = truncateStderr(diagnostics.Stderr)
 	}
 	return engine.emit(ctx, model.Event{
 		Event:    EventStepFinished,
@@ -507,10 +582,13 @@ func (engine *Engine) emitStepFinished(ctx context.Context, task model.Task, rol
 	})
 }
 
-func (engine *Engine) emitMergeFinished(ctx context.Context, task model.Task, state fsm.TaskState, status model.Status, reason string) error {
+func (engine *Engine) emitMergeFinished(ctx context.Context, task model.Task, state fsm.TaskState, status model.Status, verdict string, reason string, mergeAttempts int) error {
 	payload := map[string]any{
 		PayloadAttempts:      state.Attempts,
-		PayloadMergeAttempts: state.MergeAttempts,
+		PayloadMergeAttempts: mergeAttempts,
+	}
+	if verdict != "" {
+		payload[PayloadVerdict] = verdict
 	}
 	if reason != "" {
 		payload[PayloadReason] = reason
@@ -698,6 +776,20 @@ func mergeFailure(result MergeResult, err error) string {
 	return fmt.Sprintf("merge outcome %q", result.Outcome)
 }
 
+func mergeVerdict(failure string) string {
+	if failure == MergeFailureChecksFailed {
+		return fsm.VerdictMergeChecksFailed
+	}
+	return fsm.VerdictMergeConflict
+}
+
+func mergeReworkReason(reason string, verdict string) string {
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		return trimmed
+	}
+	return fmt.Sprintf("merge finished with verdict %s", verdict)
+}
+
 func wrapRunError(id model.TaskID, role model.Role, err error) error {
 	if err == nil {
 		return nil
@@ -706,6 +798,28 @@ func wrapRunError(id model.TaskID, role model.Role, err error) error {
 		return fmt.Errorf("engine: %s run: %w", role, err)
 	}
 	return fmt.Errorf("engine: task %s %s run: %w", id, role, err)
+}
+
+func stepFailureError(err error, diagnostics *stepDiagnostics) error {
+	if err == nil {
+		return nil
+	}
+	if diagnostics == nil || diagnostics.ExitCode == 0 {
+		return err
+	}
+	return fmt.Errorf("%w (exit code %d)", err, diagnostics.ExitCode)
+}
+
+func truncateStderr(stderr string) string {
+	trimmed := strings.TrimSpace(stderr)
+	if len(trimmed) <= maxStderrBytes {
+		return trimmed
+	}
+	end := maxStderrBytes
+	for end > 0 && !utf8.RuneStart(trimmed[end]) {
+		end--
+	}
+	return trimmed[:end]
 }
 
 func stepBlockReason(result model.StepResult) string {

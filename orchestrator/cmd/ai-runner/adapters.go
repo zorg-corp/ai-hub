@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +23,7 @@ type fileTaskState struct {
 	root   string
 	source *store.FileTaskSource
 	writer *store.FileTaskWriter
+	events *store.JSONLFileSink
 }
 
 func (state fileTaskState) Status(ctx context.Context, sprint model.SprintID, task model.TaskID) (model.Status, error) {
@@ -67,6 +70,56 @@ func (state fileTaskState) Verdict(_ context.Context, sprint model.SprintID, tas
 	return verdict, nil
 }
 
+func (state fileTaskState) ResetVerdict(ctx context.Context, sprint model.SprintID, task model.TaskID, role model.Role) error {
+	directory, err := verdictDirectory(role)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(state.root, ".ai-workspace", "reports", string(sprint), directory, string(task)+".md")
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("inspect verdict %s: %w", path, err)
+	}
+	attempts, mergeAttempts, err := state.stepAttempts(ctx, sprint, task)
+	if err != nil {
+		return err
+	}
+	archiveDir := filepath.Join(state.root, ".ai-workspace", "reports", string(sprint), directory, "archive")
+	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
+		return fmt.Errorf("create verdict archive %s: %w", archiveDir, err)
+	}
+	archive := filepath.Join(archiveDir, fmt.Sprintf("%s-attempt-%d-merge-%d.md", task, attempts, mergeAttempts))
+	if err := os.Rename(path, archive); err != nil {
+		return fmt.Errorf("archive verdict %s: %w", path, err)
+	}
+	return nil
+}
+
+func (state fileTaskState) stepAttempts(ctx context.Context, sprint model.SprintID, task model.TaskID) (int, int, error) {
+	if state.events == nil {
+		return 0, 0, nil
+	}
+	replayed, err := state.events.Replay(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("replay attempts for task %s: %w", task, err)
+	}
+	attempts, mergeAttempts := 0, 0
+	for _, event := range replayed.Events {
+		if event.SprintID != sprint || event.TaskID != task {
+			continue
+		}
+		if value, ok := eventPayloadInt(event.Payload, store.PayloadAttempts); ok {
+			attempts = value
+		}
+		if value, ok := eventPayloadInt(event.Payload, store.PayloadMergeAttempts); ok {
+			mergeAttempts = value
+		}
+	}
+	return attempts, mergeAttempts, nil
+}
+
 type eventLog struct {
 	sink *store.JSONLFileSink
 }
@@ -94,10 +147,13 @@ func (agent claudeAgent) Run(ctx context.Context, request engine.AgentRequest) (
 		Role:   request.Role,
 		Dir:    request.Dir,
 	})
-	if err != nil {
-		return engine.AgentResult{}, err
+	agentResult := engine.AgentResult{
+		Status:   result.Step.Status,
+		Verdict:  result.Step.Verdict,
+		ExitCode: result.ExitCode,
+		Stderr:   string(result.Stderr),
 	}
-	return engine.AgentResult{Status: result.Step.Status, Verdict: result.Step.Verdict}, nil
+	return agentResult, err
 }
 
 type worktreeSandbox struct {
@@ -127,7 +183,11 @@ type mergeQueue struct {
 
 func (queue mergeQueue) Merge(ctx context.Context, sprint model.SprintID, task model.TaskID) (engine.MergeResult, error) {
 	result, err := queue.queue.Merge(ctx, merge.Request{Sprint: sprint, Task: task})
-	return engine.MergeResult{Outcome: mergeOutcome(result.Outcome), Reason: result.Reason}, err
+	return engine.MergeResult{
+		Outcome: mergeOutcome(result.Outcome),
+		Failure: mergeFailure(result.Failure),
+		Reason:  result.Reason,
+	}, err
 }
 
 func buildEngine(cfg model.Config, workspaceRoot string, repoRoot string, sprint model.SprintID) (*engine.Engine, error) {
@@ -166,7 +226,7 @@ func buildEngine(cfg model.Config, workspaceRoot string, repoRoot string, sprint
 		MaxMergeAttempts: cfg.MaxMergeAttempts,
 	}, engine.Dependencies{
 		Source: source,
-		State:  fileTaskState{root: workspaceRoot, source: source, writer: writer},
+		State:  fileTaskState{root: workspaceRoot, source: source, writer: writer, events: sink},
 		Events: eventLog{sink: sink},
 		Agent:  claudeAgent{runner: worker.NewClaudeRunner(cfg, workspaceRoot)},
 		Sandbox: worktreeSandbox{
@@ -187,6 +247,37 @@ func mergeOutcome(outcome merge.Outcome) engine.MergeOutcome {
 		return engine.MergeRework
 	default:
 		return engine.MergeBlocked
+	}
+}
+
+func mergeFailure(failure merge.FailureKind) string {
+	switch failure {
+	case merge.FailureConflict:
+		return engine.MergeFailureConflict
+	case merge.FailureChecks:
+		return engine.MergeFailureChecksFailed
+	default:
+		return ""
+	}
+}
+
+func eventPayloadInt(payload map[string]any, key string) (int, bool) {
+	value, ok := payload[key]
+	if !ok {
+		return 0, false
+	}
+	switch typed := value.(type) {
+	case int:
+		return typed, true
+	case int64:
+		return int(typed), true
+	case float64:
+		if typed != float64(int(typed)) {
+			return 0, false
+		}
+		return int(typed), true
+	default:
+		return 0, false
 	}
 }
 

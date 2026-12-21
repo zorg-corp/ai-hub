@@ -1,6 +1,7 @@
 package merge_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -114,6 +115,12 @@ func TestMergeOutcomes(t *testing.T) {
 				}
 				if gitOperationInProgress(t, sc.taskPath) {
 					t.Fatal("rebase is still in progress")
+				}
+				if got := runGit(t, result.IntegrationPath, "status", "--porcelain"); got != "" {
+					t.Fatalf("integration worktree is dirty after rebase failure: %q", got)
+				}
+				if gitOperationInProgress(t, result.IntegrationPath) {
+					t.Fatal("integration worktree has an unfinished operation after rebase failure")
 				}
 				if got := runGit(t, sc.repo, "show", sc.sprintBranch+":README.md"); got != "sprint" {
 					t.Fatalf("sprint content = %q, want sprint", got)
@@ -241,5 +248,150 @@ func TestMergeCheckRecorder(t *testing.T) {
 	}
 	if err := file.Close(); err != nil {
 		t.Fatalf("close check log: %v", err)
+	}
+}
+
+func TestMergeCancellationResetsIntegration(t *testing.T) {
+	t.Parallel()
+	sc := newScenario(t)
+	sc.commitTask(t, "task.txt", "task\n")
+	signal := filepath.Join(t.TempDir(), "check-started")
+	integration := merge.IntegrationWorktreePath(sc.repo)
+	executable := testExecutable(t)
+	queue := sc.queue(t, [][]string{{executable, "-test.run=^TestMergeCheckBlock$", "-test.count=1"}},
+		"MERGE_CHECK_BLOCK="+signal, "MERGE_CHECK_MARKER="+integration)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	type outcome struct {
+		result merge.Result
+		err    error
+	}
+	completed := make(chan outcome, 1)
+	go func() {
+		result, err := queue.Merge(ctx, merge.Request{Sprint: "sprint-01", Task: sc.task})
+		completed <- outcome{result: result, err: err}
+	}()
+	waitForFile(t, signal)
+	if !gitOperationInProgress(t, integration) {
+		t.Fatal("expected an unfinished operation in the integration worktree before cancellation")
+	}
+	cancel()
+	first := <-completed
+	if !errors.Is(first.err, context.Canceled) {
+		t.Fatalf("merge error = %v, want context.Canceled", first.err)
+	}
+	if first.result.Outcome != merge.OutcomeBlocked {
+		t.Fatalf("outcome = %q, want %q", first.result.Outcome, merge.OutcomeBlocked)
+	}
+	if _, statErr := os.Stat(integration); statErr == nil {
+		if gitOperationInProgress(t, integration) {
+			t.Fatal("integration worktree has an unfinished operation after cancellation")
+		}
+		if got := runGit(t, integration, "status", "--porcelain"); got != "" {
+			t.Fatalf("integration worktree is dirty after cancellation: %q", got)
+		}
+	} else if !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("integration worktree state is unexpected: %v", statErr)
+	}
+	retry := sc.queue(t, [][]string{{"git", "rev-parse", "--is-inside-work-tree"}})
+	second, err := retry.Merge(t.Context(), merge.Request{Sprint: "sprint-01", Task: sc.task})
+	if err != nil {
+		t.Fatalf("second merge: %v", err)
+	}
+	if second.Outcome != merge.OutcomeMerged {
+		t.Fatalf("second outcome = %q, want %q (reason %q)", second.Outcome, merge.OutcomeMerged, second.Reason)
+	}
+	if got := runGit(t, sc.repo, "show", sc.sprintBranch+":task.txt"); got != "task" {
+		t.Fatalf("sprint content = %q, want task", got)
+	}
+}
+
+func TestMergeCheckBlock(t *testing.T) {
+	signal := os.Getenv("MERGE_CHECK_BLOCK")
+	if signal == "" {
+		t.Skip("helper process only")
+	}
+	if target := os.Getenv("MERGE_CHECK_MARKER"); target != "" {
+		head := runGit(t, target, "rev-parse", "HEAD")
+		for _, name := range []string{"MERGE_HEAD", "ORIG_HEAD"} {
+			path := runGit(t, target, "rev-parse", "--git-path", name)
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(target, path)
+			}
+			writeFile(t, path, head+"\n")
+		}
+	}
+	if err := os.WriteFile(signal, []byte("started\n"), 0o644); err != nil {
+		t.Fatalf("write signal: %v", err)
+	}
+	time.Sleep(30 * time.Second)
+}
+
+func TestMergeTaskBranchRetention(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		keep bool
+	}{
+		{name: "deletes merged task branch", keep: false},
+		{name: "keeps task branch", keep: true},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sc := newScenario(t)
+			sc.commitTask(t, "task.txt", "task\n")
+			queue := sc.queueWithBranchRetention(t, [][]string{{"git", "rev-parse", "--is-inside-work-tree"}}, tc.keep)
+			result, err := queue.Merge(t.Context(), merge.Request{Sprint: "sprint-01", Task: sc.task})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if result.Outcome != merge.OutcomeMerged {
+				t.Fatalf("outcome = %q, want %q (reason %q)", result.Outcome, merge.OutcomeMerged, result.Reason)
+			}
+			if result.Reason != "" {
+				t.Fatalf("reason = %q, want empty", result.Reason)
+			}
+			if _, statErr := os.Stat(sc.taskPath); !errors.Is(statErr, fs.ErrNotExist) {
+				t.Fatalf("task worktree still exists: %v", statErr)
+			}
+			if got := branchExists(t, sc.repo, sc.taskBranch); got != tc.keep {
+				t.Fatalf("task branch exists = %t, want %t", got, tc.keep)
+			}
+			if got := runGit(t, sc.repo, "show", sc.sprintBranch+":task.txt"); got != "task" {
+				t.Fatalf("sprint content = %q, want task", got)
+			}
+		})
+	}
+}
+
+func TestMergeCleanupFailureKeepsMergedOutcome(t *testing.T) {
+	t.Parallel()
+	sc := newScenario(t)
+	sc.commitTask(t, "task.txt", "task\n")
+	executable := testExecutable(t)
+	queue := sc.queue(t, [][]string{{executable, "-test.run=^TestMergeCheckDirty$", "-test.count=1"}}, "MERGE_CHECK_DIRTY=1")
+	result, err := queue.Merge(t.Context(), merge.Request{Sprint: "sprint-01", Task: sc.task})
+	if err != nil {
+		t.Fatalf("merge error = %v, want nil", err)
+	}
+	if result.Outcome != merge.OutcomeMerged {
+		t.Fatalf("outcome = %q, want %q", result.Outcome, merge.OutcomeMerged)
+	}
+	if !strings.Contains(result.Reason, "cleanup") {
+		t.Fatalf("reason = %q, want cleanup failure", result.Reason)
+	}
+	if got := runGit(t, sc.repo, "show", sc.sprintBranch+":task.txt"); got != "task" {
+		t.Fatalf("sprint content = %q, want task", got)
+	}
+}
+
+func TestMergeCheckDirty(t *testing.T) {
+	if os.Getenv("MERGE_CHECK_DIRTY") == "" {
+		t.Skip("helper process only")
+	}
+	if err := os.WriteFile("dirty.txt", []byte("dirty\n"), 0o644); err != nil {
+		t.Fatalf("write dirty file: %v", err)
 	}
 }

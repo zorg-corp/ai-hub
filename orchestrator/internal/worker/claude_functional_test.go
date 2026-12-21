@@ -39,7 +39,8 @@ func TestClaudeRunnerParsesFakeAgentOutput(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			executable := writeExecutable(t, "#!/bin/sh\nprintf '%s\\n' '"+tc.script+"'\n")
+			argsFile := filepath.Join(t.TempDir(), "argv.txt")
+			executable := writeExecutable(t, "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+argsFile+"'\nprintf '%s\\n' '"+tc.script+"'\n")
 			runner := worker.ClaudeRunner{
 				Executable:     executable,
 				Models:         map[model.Role]string{model.RoleCoder: "sonnet", model.RoleReviewer: "opus"},
@@ -69,6 +70,14 @@ func TestClaudeRunnerParsesFakeAgentOutput(t *testing.T) {
 			}
 			if len(result.Stdout) == 0 {
 				t.Fatal("stdout was not preserved")
+			}
+			rawArgv, err := os.ReadFile(argsFile)
+			if err != nil {
+				t.Fatalf("read fake claude argv: %v", err)
+			}
+			argv := strings.Split(strings.TrimSpace(string(rawArgv)), "\n")
+			if len(argv) < 2 || argv[0] != "-p" || argv[1] != "/core-workflow:exec-step sprint-01/0006 --role=coder" {
+				t.Fatalf("argv = %q, want canonical exec-step prompt", argv)
 			}
 		})
 	}

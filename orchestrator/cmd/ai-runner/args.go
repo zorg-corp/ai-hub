@@ -65,6 +65,8 @@ type daemonOptions struct {
 	Interval      time.Duration
 	MaxWorkers    int
 	MaxWorkersSet bool
+	ConfigPath    string
+	Workspace     string
 }
 
 func parseRunArgs(args []string) (runOptions, error) {
@@ -113,9 +115,13 @@ func parseDaemonArgs(args []string) (daemonOptions, error) {
 	var sprint string
 	maxWorkers := 0
 	interval := 30 * time.Second
+	var configPath string
+	var workspace string
 	flags.StringVar(&sprint, "sprint", "", "")
 	flags.DurationVar(&interval, "interval", 30*time.Second, "")
 	flags.IntVar(&maxWorkers, "max-workers", 0, "")
+	flags.StringVar(&configPath, "config", "", "")
+	flags.StringVar(&workspace, "workspace", "", "")
 	if err := flags.Parse(args); err != nil {
 		return daemonOptions{}, argumentError(err)
 	}
@@ -138,6 +144,8 @@ func parseDaemonArgs(args []string) (daemonOptions, error) {
 		Interval:      interval,
 		MaxWorkers:    maxWorkers,
 		MaxWorkersSet: maxWorkersSet,
+		ConfigPath:    strings.TrimSpace(configPath),
+		Workspace:     strings.TrimSpace(workspace),
 	}, nil
 }
 

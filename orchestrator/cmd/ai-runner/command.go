@@ -77,12 +77,12 @@ func daemonCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		printDaemonUsage(stderr)
 		return exitUsage
 	}
-	workspaceRoot, err := resolveWorkspace("")
+	workspaceRoot, err := resolveWorkspace(options.Workspace)
 	if err != nil {
 		fmt.Fprintf(stderr, "ai-runner daemon: %v\n", err)
 		return exitUsage
 	}
-	cfg, err := config.Load("", nil)
+	cfg, err := config.Load(options.ConfigPath, nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "ai-runner daemon: %v\n", err)
 		return exitUsage
@@ -104,7 +104,7 @@ func daemonCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fmt.Fprintf(stderr, "ai-runner daemon: %v\n", err)
 		return exitUsage
 	}
-	fmt.Fprintf(stdout, "ai-runner daemon: sprint=%s interval=%s workspace=%s\n", options.Sprint, options.Interval, workspaceRoot)
+	fmt.Fprintf(stdout, "ai-runner daemon: sprint=%s interval=%s workspace=%s project_id=%s\n", options.Sprint, options.Interval, workspaceRoot, cfg.ProjectID)
 	return runDaemon(ctx, runner, options.Interval, stdout, stderr)
 }
 

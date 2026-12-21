@@ -52,6 +52,72 @@ func TestReadmeDocumentedContracts(t *testing.T) {
 	}
 }
 
+func TestOrchestratorReadmeCoversStatementSections(t *testing.T) {
+	t.Parallel()
+	readme := readDocFile(t, filepath.Join(moduleRoot(t), "README.md"))
+
+	sections := []string{
+		"# Оркестратор `ai-runner`",
+		"## 1. Назначение и модель Control Plane / Data Plane",
+		"## 2. Структура пакетов и зоны ответственности",
+		"### 3.2 Конечный автомат задачи (FSM)",
+		"## 4. Команды, флаги и коды выхода",
+		"## 5. Пошаговый сценарий на подключённом репозитории",
+		"## 6. Точки расширения (Ports & Adapters)",
+		"## 7. Восстановление после сбоев",
+	}
+	for _, section := range sections {
+		if !strings.Contains(readme, section) {
+			t.Errorf("orchestrator/README.md is missing section %q", section)
+		}
+	}
+}
+
+func TestDocsIndexReferencesOrchestratorReadme(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	const link = "../orchestrator/README.md"
+
+	index := readDocFile(t, filepath.Join(root, "docs", "index.md"))
+	if !strings.Contains(index, link) {
+		t.Fatalf("docs/index.md does not reference %s", link)
+	}
+	info, err := os.Stat(filepath.Join(root, "docs", link))
+	if err != nil {
+		t.Fatalf("docs/index.md link %s does not resolve: %v", link, err)
+	}
+	if info.IsDir() {
+		t.Fatalf("docs/index.md link %s points to a directory", link)
+	}
+}
+
+func TestDocsUsePrefixedExecStepInvocation(t *testing.T) {
+	t.Parallel()
+	module := moduleRoot(t)
+	root := filepath.Dir(module)
+	documents := []string{
+		filepath.Join(root, "README.md"),
+		filepath.Join(root, "docs", "index.md"),
+		filepath.Join(module, "README.md"),
+	}
+
+	invocations := 0
+	for _, path := range documents {
+		for _, line := range strings.Split(readDocFile(t, path), "\n") {
+			if !strings.Contains(line, "exec-step") || !strings.Contains(line, "--role") {
+				continue
+			}
+			invocations++
+			if !strings.Contains(line, "/core-workflow:exec-step") {
+				t.Errorf("%s documents an invocation without the /core-workflow: prefix: %s", path, strings.TrimSpace(line))
+			}
+		}
+	}
+	if invocations == 0 {
+		t.Error("documentation does not show a /core-workflow:exec-step invocation")
+	}
+}
+
 func readDocFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

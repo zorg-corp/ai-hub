@@ -69,12 +69,17 @@ func (sc *scenario) commitSprint(t *testing.T, file string, content string) {
 
 func (sc *scenario) queue(t *testing.T, checks [][]string, environment ...string) *merge.Queue {
 	t.Helper()
+	return sc.queueWithBranchRetention(t, checks, true, environment...)
+}
+
+func (sc *scenario) queueWithBranchRetention(t *testing.T, checks [][]string, keepTaskBranches bool, environment ...string) *merge.Queue {
+	t.Helper()
 	queue, err := merge.New(merge.Config{
 		RepoRoot:         sc.repo,
 		WorkspaceRoot:    sc.repo,
 		BaseBranch:       "main",
 		Checks:           checks,
-		KeepTaskBranches: true,
+		KeepTaskBranches: keepTaskBranches,
 		EnvAllowlist:     []string{"PATH", "HOME"},
 		Env:              environment,
 		KillGrace:        time.Second,
@@ -180,6 +185,18 @@ func writeFile(t *testing.T, path string, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", path)
 }
 
 func readFile(t *testing.T, path string) string {

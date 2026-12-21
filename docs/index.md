@@ -16,6 +16,7 @@
 ## Оркестратор `ai-runner`
 * `orchestrator/` — Control Plane на Go; `ai-runner.yaml` (`.claude/ai-runner.yaml`) — Data Plane подключённого репозитория. Сборка и установка — `bin/build-runner.sh`.
 * Команды `run`, `daemon`, `version`, флаги, дефолты конфигурации и ограничения MVP описаны в [README](../README.md#оркестратор-ai-runner-go).
+* Внутреннее устройство модуля — пакеты, волновой планировщик, FSM, `git worktree`, Merge Queue и восстановление после сбоев — в [orchestrator/README.md](../orchestrator/README.md).
 * Контракт событий: append-only `.ai-workspace/events.jsonl`; шапки задач в `.ai-workspace/tasks/` — источник истины.
 
 ## Архитектурные решения (ADR) и аудиты

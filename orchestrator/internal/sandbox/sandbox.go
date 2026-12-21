@@ -241,6 +241,29 @@ func (sandbox GitWorktreeSandbox) deleteBranch(ctx context.Context, branch strin
 	return nil
 }
 
+func (sandbox GitWorktreeSandbox) DeleteMergedBranch(ctx context.Context, branch string, mergedInto string) error {
+	if !strings.HasPrefix(branch, "feat/") {
+		return fmt.Errorf("%w: refusing to delete branch %s", ErrInvalidBase, branch)
+	}
+	if err := validateBaseBranch(mergedInto); err != nil {
+		return err
+	}
+	exists, err := sandbox.branchExists(ctx, branch)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	if _, err := sandbox.git().Run(ctx, "merge-base", "--is-ancestor", branch, mergedInto); err != nil {
+		return fmt.Errorf("sandbox: branch %s is not merged into %s: %w", branch, mergedInto, err)
+	}
+	if _, err := sandbox.git().Run(ctx, "branch", "-D", branch); err != nil {
+		return fmt.Errorf("sandbox: delete branch %s: %w", branch, err)
+	}
+	return nil
+}
+
 func (sandbox GitWorktreeSandbox) createError(ctx context.Context, spec Spec, cause error) error {
 	exists, err := sandbox.branchExists(ctx, spec.Branch)
 	if err == nil && exists {

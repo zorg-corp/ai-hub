@@ -196,6 +196,29 @@ func (state integrationState) Verdict(_ context.Context, sprint model.SprintID, 
 	return verdict, nil
 }
 
+func (state integrationState) ResetVerdict(_ context.Context, sprint model.SprintID, task model.TaskID, role model.Role) error {
+	directory, err := integrationVerdictDirectory(role)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(state.root, ".ai-workspace", "reports", string(sprint), directory, string(task)+".md")
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("integration state: inspect verdict %s: %w", path, err)
+	}
+	archive := filepath.Join(state.root, ".ai-workspace", "reports", string(sprint), directory, "archive")
+	if err := os.MkdirAll(archive, 0o755); err != nil {
+		return fmt.Errorf("integration state: create verdict archive %s: %w", archive, err)
+	}
+	target := filepath.Join(archive, fmt.Sprintf("%s-attempt-%d-merge-%d.md", task, 0, 0))
+	if err := os.Rename(path, target); err != nil {
+		return fmt.Errorf("integration state: archive verdict %s: %w", path, err)
+	}
+	return nil
+}
+
 type integrationEvents struct {
 	sink *store.JSONLFileSink
 }
@@ -238,7 +261,14 @@ func (adapter integrationMerger) Merge(ctx context.Context, sprint model.SprintI
 	case merge.OutcomeRework:
 		outcome = engine.MergeRework
 	}
-	return engine.MergeResult{Outcome: outcome, Reason: result.Reason}, err
+	failure := ""
+	switch result.Failure {
+	case merge.FailureConflict:
+		failure = engine.MergeFailureConflict
+	case merge.FailureChecks:
+		failure = engine.MergeFailureChecksFailed
+	}
+	return engine.MergeResult{Outcome: outcome, Failure: failure, Reason: result.Reason}, err
 }
 
 type integrationPlan struct {
@@ -684,7 +714,7 @@ func TestIntegrationReplayRestoresFinalStatuses(t *testing.T) {
 		t.Fatalf("replay events: %v", err)
 	}
 	for _, id := range []model.TaskID{"0001", "0002"} {
-		progress, ok := replayed.Tasks[id]
+		progress, ok := replayed.Tasks[store.TaskKey{Sprint: integrationSprint, Task: id}]
 		if !ok {
 			t.Fatalf("replayed events miss task %s", id)
 		}

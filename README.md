@@ -134,7 +134,7 @@ claude -p --add-dir "$AI_WORKSPACE_ROOT" \
 
 ## Оркестратор `ai-runner` (Go)
 
-Go-оркестратор `orchestrator/` реализует модель **Control Plane / Data Plane**: бинарник собирается один раз в `ai-hub`, а подключаемый репозиторий хранит только конфигурацию `.claude/ai-runner.yaml` и артефакты `.ai-workspace/`. Навигация по архитектурной документации — [`docs/index.md`](docs/index.md).
+Go-оркестратор `orchestrator/` реализует модель **Control Plane / Data Plane**: бинарник собирается один раз в `ai-hub`, а подключаемый репозиторий хранит только конфигурацию `.claude/ai-runner.yaml` и артефакты `.ai-workspace/`. Навигация по архитектурной документации — [`docs/index.md`](docs/index.md), подробное описание устройства — [`orchestrator/README.md`](orchestrator/README.md).
 
 ### Сборка и установка
 
@@ -151,14 +151,14 @@ Go-оркестратор `orchestrator/` реализует модель **Cont
 
 ```text
 ai-runner run --sprint=<sprint-id> [--max-workers=<n>] [--config=<path>] [--workspace=<dir>] [--model <role>=<name>]... [--dry-run]
-ai-runner daemon --sprint=<sprint-id> [--interval=<duration>] [--max-workers=<n>]
+ai-runner daemon --sprint=<sprint-id> [--interval=<duration>] [--max-workers=<n>] [--config=<path>] [--workspace=<dir>]
 ai-runner version
 ```
 
 * `run` — одноразовый прогон спринта до `done`/`blocked`; `--dry-run` печатает разрешённый план без запуска шагов.
 * `daemon` — опрос очереди с интервалом (по умолчанию `30s`) до `SIGINT`/`SIGTERM`; завершает дочерние процессы и сохраняет worktree для resume.
 * `version` — печать встроенной версии бинарника.
-* Флаги: `--sprint` обязателен для `run` и `daemon`; `--max-workers` ограничивает параллелизм между задачами; `--config` задаёт путь к YAML-конфигурации; `--workspace` переопределяет корень `.ai-workspace/` (иначе `AI_WORKSPACE_ROOT`, затем `cwd`); `--model <role>=<name>` повторяем и переопределяет модель роли (`coder`, `tester`, `reviewer`, `security-reviewer`).
+* Флаги: `--sprint` обязателен для `run` и `daemon`; `--max-workers` ограничивает параллелизм между задачами; `--config` задаёт путь к YAML-конфигурации (относительный путь трактуется от `cwd`); `--workspace` переопределяет корень `.ai-workspace/` (иначе `AI_WORKSPACE_ROOT`, затем `cwd`); `--model <role>=<name>` повторяем и переопределяет модель роли (`coder`, `tester`, `reviewer`, `security-reviewer`) и поддерживается только в `run`.
 * Коды выхода: `0` — все задачи `done`; `1` — есть `blocked`/недостижимые задачи или незавершённый прогон; `2` — ошибка аргументов, конфигурации или workspace.
 
 ### Конфигурация

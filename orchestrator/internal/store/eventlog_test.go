@@ -75,7 +75,7 @@ func TestJSONLFileSinkEmit(t *testing.T) {
 	if len(replay.Events) != 2 {
 		t.Fatalf("unexpected replayed events: %d", len(replay.Events))
 	}
-	progress := replay.Tasks["0001"]
+	progress := replay.Tasks[store.TaskKey{Sprint: "sprint-01", Task: "0001"}]
 	if !reflect.DeepEqual(progress.UnfinishedRoles, []model.Role{model.RoleCoder}) {
 		t.Fatalf("unexpected unfinished roles: %#v", progress.UnfinishedRoles)
 	}
@@ -244,7 +244,7 @@ func TestReplayJSONL(t *testing.T) {
 			if testCase.wantEvents == 0 {
 				return
 			}
-			progress := result.Tasks["0001"]
+			progress := result.Tasks[store.TaskKey{Sprint: "sprint-01", Task: "0001"}]
 			if progress.Attempts != testCase.wantAttempts {
 				t.Fatalf("unexpected attempts: want %d, got %d", testCase.wantAttempts, progress.Attempts)
 			}
@@ -255,6 +255,173 @@ func TestReplayJSONL(t *testing.T) {
 				t.Fatalf("unexpected unfinished roles: want %#v, got %#v", testCase.wantUnfinished, progress.UnfinishedRoles)
 			}
 		})
+	}
+}
+
+func TestReplaySeparatesSprintsWithSameTaskID(t *testing.T) {
+	t.Parallel()
+	fixed := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	base := model.Event{
+		SchemaVersion: 1,
+		Event:         store.EventStepStarted,
+		ProjectID:     "ai-hub",
+		TaskID:        "0001",
+		Role:          model.RoleCoder,
+		Status:        model.StatusInProgress,
+		Payload:       map[string]any{},
+		Timestamp:     fixed,
+	}
+	first := base
+	first.EventID = "e1"
+	first.SprintID = "sprint-01"
+	second := base
+	second.EventID = "e2"
+	second.SprintID = "sprint-02"
+	second.Event = store.EventStepFinished
+	second.Status = model.StatusReview
+	result, err := store.ReplayJSONL(context.Background(), strings.NewReader(marshalEvents(t, first, second)))
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if len(result.Tasks) != 2 {
+		t.Fatalf("unexpected task count: %d", len(result.Tasks))
+	}
+	expected := map[model.SprintID]model.Status{
+		"sprint-01": model.StatusInProgress,
+		"sprint-02": model.StatusReview,
+	}
+	for sprint, status := range expected {
+		progress, ok := result.Tasks[store.TaskKey{Sprint: sprint, Task: "0001"}]
+		if !ok {
+			t.Fatalf("missing progress for %s", sprint)
+		}
+		if progress.TaskID != "0001" || progress.Status != status {
+			t.Fatalf("unexpected progress for %s: %#v", sprint, progress)
+		}
+	}
+}
+
+func TestEmitRepairsTruncatedTail(t *testing.T) {
+	t.Parallel()
+	root := newWorkspace(t)
+	sink, err := store.NewJSONLFileSink(root, "ai-hub")
+	if err != nil {
+		t.Fatalf("new sink: %v", err)
+	}
+	first := model.Event{
+		Event:    store.EventStepStarted,
+		SprintID: "sprint-01",
+		TaskID:   "0001",
+		Role:     model.RoleCoder,
+		Status:   model.StatusInProgress,
+	}
+	second := model.Event{
+		Event:    store.EventStepFinished,
+		SprintID: "sprint-01",
+		TaskID:   "0001",
+		Role:     model.RoleCoder,
+		Status:   model.StatusReview,
+	}
+	if err := sink.Emit(context.Background(), first); err != nil {
+		t.Fatalf("emit first event: %v", err)
+	}
+	file, err := os.OpenFile(eventsPath(root), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatalf("open events file: %v", err)
+	}
+	if _, err := file.WriteString(`{"schema_version":1,"event":"step.`); err != nil {
+		_ = file.Close()
+		t.Fatalf("write truncated tail: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close events file: %v", err)
+	}
+	if err := sink.Emit(context.Background(), second); err != nil {
+		t.Fatalf("emit second event: %v", err)
+	}
+	replay, err := sink.Replay(context.Background())
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if len(replay.Events) != 2 {
+		t.Fatalf("unexpected replayed events: %d", len(replay.Events))
+	}
+	if replay.Events[0].Event != store.EventStepStarted || replay.Events[1].Event != store.EventStepFinished {
+		t.Fatalf("unexpected event order: %#v", replay.Events)
+	}
+	data, err := os.ReadFile(eventsPath(root))
+	if err != nil {
+		t.Fatalf("read events file: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("unexpected line count: %d", len(lines))
+	}
+	for index, line := range lines {
+		if !json.Valid([]byte(line)) {
+			t.Fatalf("line %d is not valid json: %q", index+1, line)
+		}
+	}
+}
+
+func TestEmitPreservesCompleteJSONWithoutNewline(t *testing.T) {
+	t.Parallel()
+	root := newWorkspace(t)
+	sink, err := store.NewJSONLFileSink(root, "ai-hub")
+	if err != nil {
+		t.Fatalf("new sink: %v", err)
+	}
+	existing := model.Event{
+		SchemaVersion: 1,
+		EventID:       "e1",
+		Event:         store.EventStepStarted,
+		ProjectID:     "ai-hub",
+		SprintID:      "sprint-01",
+		TaskID:        "0001",
+		Role:          model.RoleCoder,
+		Status:        model.StatusInProgress,
+		Payload:       map[string]any{},
+		Timestamp:     time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC),
+	}
+	line, err := json.Marshal(existing)
+	if err != nil {
+		t.Fatalf("marshal existing event: %v", err)
+	}
+	if err := os.WriteFile(eventsPath(root), line, 0o644); err != nil {
+		t.Fatalf("write events file: %v", err)
+	}
+	next := model.Event{
+		Event:    store.EventStepFinished,
+		SprintID: "sprint-01",
+		TaskID:   "0001",
+		Role:     model.RoleCoder,
+		Status:   model.StatusReview,
+	}
+	if err := sink.Emit(context.Background(), next); err != nil {
+		t.Fatalf("emit next event: %v", err)
+	}
+	replay, err := sink.Replay(context.Background())
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if len(replay.Events) != 2 {
+		t.Fatalf("unexpected replayed events: %d", len(replay.Events))
+	}
+	if replay.Events[0].EventID != "e1" || replay.Events[1].Event != store.EventStepFinished {
+		t.Fatalf("unexpected replayed events: %#v", replay.Events)
+	}
+	data, err := os.ReadFile(eventsPath(root))
+	if err != nil {
+		t.Fatalf("read events file: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("unexpected line count: %d", len(lines))
+	}
+	for index, line := range lines {
+		if !json.Valid([]byte(line)) {
+			t.Fatalf("line %d is not valid json: %q", index+1, line)
+		}
 	}
 }
 

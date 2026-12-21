@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"path/filepath"
 	"reflect"
@@ -138,12 +139,20 @@ func TestParseDaemonArgs(t *testing.T) {
 		},
 		{
 			name: "all flags",
-			args: []string{"--sprint=sprint-02", "--interval=250ms", "--max-workers=2"},
+			args: []string{
+				"--sprint=sprint-02",
+				"--interval=250ms",
+				"--max-workers=2",
+				"--config=  /tmp/ai-runner.yaml  ",
+				"--workspace=  /tmp/workspace  ",
+			},
 			want: daemonOptions{
 				Sprint:        "sprint-02",
 				Interval:      250 * time.Millisecond,
 				MaxWorkers:    2,
 				MaxWorkersSet: true,
+				ConfigPath:    "/tmp/ai-runner.yaml",
+				Workspace:     "/tmp/workspace",
 			},
 		},
 		{
@@ -168,7 +177,7 @@ func TestParseDaemonArgs(t *testing.T) {
 		},
 		{
 			name:      "unknown flag",
-			args:      []string{"--sprint=sprint-01", "--config=cfg.yaml"},
+			args:      []string{"--sprint=sprint-01", "--model=coder=opus"},
 			wantError: "flag provided but not defined",
 		},
 		{
@@ -203,6 +212,18 @@ func TestParseDaemonArgs(t *testing.T) {
 	}
 }
 
+func TestPrintDaemonUsageListsConfigAndWorkspace(t *testing.T) {
+	t.Parallel()
+	var buffer bytes.Buffer
+	printDaemonUsage(&buffer)
+	output := buffer.String()
+	for _, name := range []string{"--config=", "--workspace="} {
+		if !strings.Contains(output, name) {
+			t.Fatalf("daemon usage does not list %s:\n%s", name, output)
+		}
+	}
+}
+
 func TestRunExitCodes(t *testing.T) {
 	t.Setenv("AI_WORKSPACE_ROOT", "")
 	missingWorkspace := filepath.Join(t.TempDir(), "missing")
@@ -227,7 +248,7 @@ func TestRunExitCodes(t *testing.T) {
 		{name: "run dry run", args: []string{"run", "--sprint=sprint-01", "--workspace=" + dryRunWorkspace, "--dry-run"}, want: exitOK},
 		{name: "daemon missing sprint", args: []string{"daemon"}, want: exitUsage},
 		{name: "daemon invalid interval", args: []string{"daemon", "--sprint=sprint-01", "--interval=soon"}, want: exitUsage},
-		{name: "daemon unknown flag", args: []string{"daemon", "--sprint=sprint-01", "--config=cfg.yaml"}, want: exitUsage},
+		{name: "daemon unknown flag", args: []string{"daemon", "--sprint=sprint-01", "--bogus"}, want: exitUsage},
 	}
 	for _, tc := range cases {
 		tc := tc

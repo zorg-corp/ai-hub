@@ -19,11 +19,12 @@ import (
 )
 
 const (
-	worktreesDir        = ".worktrees"
-	integrationName     = "_integration"
-	lockName            = "git-merge.lock"
-	lockRetryInterval   = 10 * time.Millisecond
-	defaultCheckTimeout = 10 * time.Minute
+	worktreesDir          = ".worktrees"
+	integrationName       = "_integration"
+	lockName              = "git-merge.lock"
+	lockRetryInterval     = 10 * time.Millisecond
+	defaultCheckTimeout   = 10 * time.Minute
+	defaultCleanupTimeout = 30 * time.Second
 )
 
 var (
@@ -46,6 +47,13 @@ const (
 	OutcomeMerged  Outcome = "merged"
 	OutcomeRework  Outcome = "rework"
 	OutcomeBlocked Outcome = "blocked"
+)
+
+type FailureKind string
+
+const (
+	FailureConflict FailureKind = "conflict"
+	FailureChecks   FailureKind = "checks"
 )
 
 type Config struct {
@@ -73,6 +81,7 @@ type CheckResult struct {
 
 type Result struct {
 	Outcome         Outcome
+	Failure         FailureKind
 	SprintBranch    string
 	TaskBranch      string
 	IntegrationPath string
@@ -188,41 +197,73 @@ func (queue *Queue) merge(ctx context.Context, request Request, result Result) (
 		return blocked(result, err)
 	}
 	if err := queue.prepareIntegration(ctx, result.IntegrationPath, result.SprintBranch); err != nil {
-		return blocked(result, err)
+		return queue.blockWithReset(ctx, result, err)
 	}
 	if _, err := queue.gitIn(result.TaskPath).Run(ctx, "rebase", result.SprintBranch); err != nil {
+		cleanupCtx, cancel := queue.cleanupContext(ctx)
+		abortErr := error(nil)
+		if _, abort := queue.gitIn(result.TaskPath).Run(cleanupCtx, "rebase", "--abort"); abort != nil {
+			abortErr = abort
+		}
+		cleanupErr := queue.resetIntegration(cleanupCtx, result.IntegrationPath)
+		cancel()
+		details := cleanupDetails(abortErr, cleanupErr)
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return blocked(result, fmt.Errorf("merge: rebase %s: %w", result.TaskBranch, ctxErr))
+			return blockedWithCleanup(result, fmt.Errorf("merge: rebase %s: %w", result.TaskBranch, ctxErr), details...)
 		}
-		reason := fmt.Sprintf("rebase %s onto %s failed: %v", result.TaskBranch, result.SprintBranch, err)
-		if _, abortErr := queue.gitIn(result.TaskPath).Run(ctx, "rebase", "--abort"); abortErr != nil {
-			reason = fmt.Sprintf("%s; rebase --abort failed: %v", reason, abortErr)
-		}
+		reason := appendReason(fmt.Sprintf("rebase %s onto %s failed: %v", result.TaskBranch, result.SprintBranch, err), details...)
 		result.Outcome = OutcomeRework
+		result.Failure = FailureConflict
 		result.Reason = reason
 		return result, nil
 	}
 	checks, failure := queue.runChecks(ctx, result.TaskPath)
 	result.Checks = checks
 	if failure != nil {
-		if ctx.Err() != nil || errors.Is(failure, ErrCheck) {
+		if ctx.Err() != nil {
+			cleanupCtx, cancel := queue.cleanupContext(ctx)
+			cleanupErr := queue.resetIntegration(cleanupCtx, result.IntegrationPath)
+			cancel()
+			return blockedWithCleanup(result, failure, cleanupDetails(nil, cleanupErr)...)
+		}
+		if errors.Is(failure, ErrCheck) {
 			return blocked(result, failure)
 		}
 		result.Outcome = OutcomeRework
+		result.Failure = FailureChecks
 		result.Reason = failure.Error()
 		return result, nil
 	}
 	if err := queue.requireClean(ctx, result.IntegrationPath); err != nil {
-		return blocked(result, err)
+		return queue.blockWithReset(ctx, result, err)
 	}
 	if _, err := queue.gitIn(result.IntegrationPath).Run(ctx, "merge", "--ff-only", result.TaskBranch); err != nil {
-		return blocked(result, fmt.Errorf("%w: %w", ErrMergeFailed, err))
+		cleanupCtx, cancel := queue.cleanupContext(ctx)
+		cleanupErr := queue.resetIntegration(cleanupCtx, result.IntegrationPath)
+		cancel()
+		return blockedWithCleanup(result, fmt.Errorf("%w: %w", ErrMergeFailed, err), cleanupDetails(nil, cleanupErr)...)
 	}
 	result.Outcome = OutcomeMerged
-	if err := queue.removeTaskWorktree(ctx, request); err != nil {
-		return blocked(result, err)
+	cleanupCtx, cancel := queue.cleanupContext(ctx)
+	cleanupErr := queue.cleanupMerged(cleanupCtx, request, result)
+	cancel()
+	if cleanupErr != nil {
+		result.Reason = fmt.Sprintf("merge: cleanup after successful merge failed: %v", cleanupErr)
 	}
 	return result, nil
+}
+
+func (queue *Queue) cleanupMerged(ctx context.Context, request Request, result Result) error {
+	var failures []error
+	if err := queue.removeTaskWorktree(ctx, request); err != nil {
+		failures = append(failures, err)
+	}
+	if !queue.keepTaskBranches {
+		if err := queue.deleteTaskBranch(ctx, result); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func (queue *Queue) runChecks(ctx context.Context, dir string) ([]CheckResult, error) {
@@ -309,13 +350,80 @@ func (queue *Queue) removeTaskWorktree(ctx context.Context, request Request) err
 	worktrees := sandbox.GitWorktreeSandbox{
 		RepoRoot:     queue.repoRoot,
 		BaseBranch:   queue.baseBranch,
-		KeepBranch:   queue.keepTaskBranches,
+		KeepBranch:   true,
 		EnvAllowlist: queue.envAllowlist,
 		Env:          queue.env,
 		KillGrace:    queue.killGrace,
 	}
 	if err := worktrees.Remove(ctx, sandbox.Spec{Sprint: request.Sprint, Task: request.Task}); err != nil {
 		return fmt.Errorf("%w: %w", ErrCleanup, err)
+	}
+	return nil
+}
+
+func (queue *Queue) deleteTaskBranch(ctx context.Context, result Result) error {
+	worktrees := sandbox.GitWorktreeSandbox{
+		RepoRoot:     queue.repoRoot,
+		BaseBranch:   queue.baseBranch,
+		KeepBranch:   false,
+		EnvAllowlist: queue.envAllowlist,
+		Env:          queue.env,
+		KillGrace:    queue.killGrace,
+	}
+	if err := worktrees.DeleteMergedBranch(ctx, result.TaskBranch, result.SprintBranch); err != nil {
+		return fmt.Errorf("%w: %w", ErrCleanup, err)
+	}
+	return nil
+}
+
+func (queue *Queue) resetIntegration(ctx context.Context, path string) error {
+	present, err := pathExists(path)
+	if err != nil {
+		return err
+	}
+	registered, err := queue.worktreeList(ctx)
+	if err != nil {
+		return err
+	}
+	_, isRegistered := registered[filepath.Clean(path)]
+	if !present {
+		if !isRegistered {
+			return nil
+		}
+		if _, err := queue.git().Run(ctx, "worktree", "prune"); err != nil {
+			return fmt.Errorf("merge: prune worktrees: %w", err)
+		}
+		return nil
+	}
+	if !isRegistered {
+		if err := os.RemoveAll(path); err != nil {
+			return fmt.Errorf("merge: remove integration path %s: %w", path, err)
+		}
+		return nil
+	}
+	marker, err := queue.findOperationMarker(ctx, path)
+	if err != nil {
+		return err
+	}
+	if marker != "" {
+		_, _ = queue.gitIn(path).Run(ctx, "merge", "--abort")
+	}
+	dirty, err := queue.isDirty(ctx, path)
+	if err != nil {
+		return err
+	}
+	marker, err = queue.findOperationMarker(ctx, path)
+	if err != nil {
+		return err
+	}
+	if !dirty && marker == "" {
+		return nil
+	}
+	if _, err := queue.git().Run(ctx, "worktree", "remove", "--force", path); err != nil {
+		return fmt.Errorf("merge: remove integration worktree: %w", err)
+	}
+	if _, err := queue.git().Run(ctx, "worktree", "prune"); err != nil {
+		return fmt.Errorf("merge: prune worktrees: %w", err)
 	}
 	return nil
 }
@@ -347,17 +455,36 @@ func (queue *Queue) requireTaskWorktree(ctx context.Context, path string, branch
 }
 
 func (queue *Queue) requireClean(ctx context.Context, dir string) error {
-	status, err := queue.gitIn(dir).Run(ctx, "status", "--porcelain")
+	dirty, err := queue.isDirty(ctx, dir)
 	if err != nil {
-		return fmt.Errorf("merge: status %s: %w", dir, err)
+		return err
 	}
-	if strings.TrimSpace(string(status.Stdout)) != "" {
+	if dirty {
 		return fmt.Errorf("%w: %s", ErrDirtyWorktree, dir)
 	}
+	marker, err := queue.findOperationMarker(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if marker != "" {
+		return fmt.Errorf("%w: %s in %s", ErrOperationInProgress, marker, dir)
+	}
+	return nil
+}
+
+func (queue *Queue) isDirty(ctx context.Context, dir string) (bool, error) {
+	status, err := queue.gitIn(dir).Run(ctx, "status", "--porcelain")
+	if err != nil {
+		return false, fmt.Errorf("merge: status %s: %w", dir, err)
+	}
+	return strings.TrimSpace(string(status.Stdout)) != "", nil
+}
+
+func (queue *Queue) findOperationMarker(ctx context.Context, dir string) (string, error) {
 	for _, marker := range operationMarkers {
 		resolved, err := queue.gitIn(dir).Run(ctx, "rev-parse", "--git-path", marker)
 		if err != nil {
-			return fmt.Errorf("merge: resolve git path %s: %w", marker, err)
+			return "", fmt.Errorf("merge: resolve git path %s: %w", marker, err)
 		}
 		markerPath := strings.TrimSpace(string(resolved.Stdout))
 		if markerPath == "" {
@@ -369,12 +496,12 @@ func (queue *Queue) requireClean(ctx context.Context, dir string) error {
 		_, statErr := os.Stat(markerPath)
 		switch {
 		case statErr == nil:
-			return fmt.Errorf("%w: %s in %s", ErrOperationInProgress, marker, dir)
+			return marker, nil
 		case !errors.Is(statErr, fs.ErrNotExist):
-			return fmt.Errorf("merge: stat %s: %w", markerPath, statErr)
+			return "", fmt.Errorf("merge: stat %s: %w", markerPath, statErr)
 		}
 	}
-	return nil
+	return "", nil
 }
 
 func (queue *Queue) acquireLock(ctx context.Context) (func(), error) {
@@ -512,4 +639,45 @@ func blocked(result Result, err error) (Result, error) {
 		result.Reason = err.Error()
 	}
 	return result, err
+}
+
+func blockedWithCleanup(result Result, err error, details ...string) (Result, error) {
+	result.Outcome = OutcomeBlocked
+	result.Reason = appendReason(err.Error(), details...)
+	return result, err
+}
+
+func (queue *Queue) cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), defaultCleanupTimeout)
+}
+
+func (queue *Queue) blockWithReset(ctx context.Context, result Result, err error) (Result, error) {
+	if ctx.Err() == nil {
+		return blocked(result, err)
+	}
+	cleanupCtx, cancel := queue.cleanupContext(ctx)
+	cleanupErr := queue.resetIntegration(cleanupCtx, result.IntegrationPath)
+	cancel()
+	return blockedWithCleanup(result, err, cleanupDetails(nil, cleanupErr)...)
+}
+
+func cleanupDetails(abortErr error, cleanupErr error) []string {
+	details := make([]string, 0, 2)
+	if abortErr != nil {
+		details = append(details, fmt.Sprintf("rebase --abort failed: %v", abortErr))
+	}
+	if cleanupErr != nil {
+		details = append(details, fmt.Sprintf("cleanup failed: %v", cleanupErr))
+	}
+	return details
+}
+
+func appendReason(reason string, details ...string) string {
+	for _, detail := range details {
+		if strings.TrimSpace(detail) == "" {
+			continue
+		}
+		reason = fmt.Sprintf("%s; %s", reason, detail)
+	}
+	return reason
 }

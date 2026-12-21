@@ -30,4 +30,6 @@ func printDaemonUsage(w io.Writer) {
 	fmt.Fprintln(w, "  --sprint=<sprint-id>      required sprint identifier")
 	fmt.Fprintln(w, "  --interval=<duration>     queue polling interval, default 30s")
 	fmt.Fprintln(w, "  --max-workers=<n>         maximum parallel tasks")
+	fmt.Fprintln(w, "  --config=<path>           configuration file path, relative to cwd")
+	fmt.Fprintln(w, "  --workspace=<dir>         workspace root override")
 }

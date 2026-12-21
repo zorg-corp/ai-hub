@@ -70,7 +70,7 @@ func (runner ClaudeRunner) Args(request Request) ([]string, error) {
 	}
 	args := []string{
 		"-p",
-		fmt.Sprintf("exec-step %s/%s --role=%s", request.Sprint, request.Task, request.Role),
+		fmt.Sprintf("/core-workflow:exec-step %s/%s --role=%s", request.Sprint, request.Task, request.Role),
 		"--add-dir",
 		runner.WorkspaceRoot,
 		"--model",

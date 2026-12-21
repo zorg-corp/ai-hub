@@ -14,11 +14,15 @@ func TestClaudeRunnerArgs(t *testing.T) {
 	t.Parallel()
 	workspaceRoot := "/workspace/root"
 	baseRunner := worker.ClaudeRunner{
-		Models:         map[model.Role]string{model.RoleCoder: "sonnet", model.RoleReviewer: "opus"},
+		Models: map[model.Role]string{
+			model.RoleCoder:            "sonnet",
+			model.RoleReviewer:         "opus",
+			model.RoleSecurityReviewer: "sonnet",
+		},
 		WorkspaceRoot:  workspaceRoot,
 		PermissionMode: "acceptEdits",
 	}
-	validRequest := worker.Request{Sprint: "sprint-01", Task: "0006", Role: model.RoleCoder, Dir: "/worktree"}
+	validRequest := worker.Request{Sprint: "sprint-01", Task: "0001", Role: model.RoleCoder, Dir: "/worktree"}
 
 	cases := []struct {
 		name    string
@@ -33,7 +37,7 @@ func TestClaudeRunnerArgs(t *testing.T) {
 			request: validRequest,
 			verify: func(t *testing.T, args []string) {
 				t.Helper()
-				if value, ok := flagValue(args, "-p"); !ok || value != "exec-step sprint-01/0006 --role=coder" {
+				if value, ok := flagValue(args, "-p"); !ok || value != "/core-workflow:exec-step sprint-01/0001 --role=coder" {
 					t.Fatalf("prompt = %q, want exec-step prompt", value)
 				}
 				if value, ok := flagValue(args, "--add-dir"); !ok || value != workspaceRoot {
@@ -68,7 +72,18 @@ func TestClaudeRunnerArgs(t *testing.T) {
 				if value, ok := flagValue(args, "--model"); !ok || value != "opus" {
 					t.Fatalf("model = %q, want opus", value)
 				}
-				if value, ok := flagValue(args, "-p"); !ok || value != "exec-step sprint-123/1234 --role=reviewer" {
+				if value, ok := flagValue(args, "-p"); !ok || value != "/core-workflow:exec-step sprint-123/1234 --role=reviewer" {
+					t.Fatalf("prompt = %q", value)
+				}
+			},
+		},
+		{
+			name:    "security reviewer prompt",
+			runner:  baseRunner,
+			request: worker.Request{Sprint: "sprint-01", Task: "0001", Role: model.RoleSecurityReviewer, Dir: "/worktree"},
+			verify: func(t *testing.T, args []string) {
+				t.Helper()
+				if value, ok := flagValue(args, "-p"); !ok || value != "/core-workflow:exec-step sprint-01/0001 --role=security-reviewer" {
 					t.Fatalf("prompt = %q", value)
 				}
 			},

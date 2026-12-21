@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 
+	"github.com/zorg-corp/ai-hub/orchestrator/internal/fsm"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
 )
 
@@ -14,6 +15,7 @@ type TaskState interface {
 	Status(ctx context.Context, sprint model.SprintID, task model.TaskID) (model.Status, error)
 	SetStatus(ctx context.Context, sprint model.SprintID, task model.TaskID, status model.Status) error
 	Verdict(ctx context.Context, sprint model.SprintID, task model.TaskID, role model.Role) (string, error)
+	ResetVerdict(ctx context.Context, sprint model.SprintID, task model.TaskID, role model.Role) error
 }
 
 type ReplayData struct {
@@ -35,8 +37,10 @@ type AgentRequest struct {
 }
 
 type AgentResult struct {
-	Status  model.Status
-	Verdict string
+	Status   model.Status
+	Verdict  string
+	ExitCode int
+	Stderr   string
 }
 
 type Agent interface {
@@ -59,8 +63,14 @@ const (
 	MergeBlocked MergeOutcome = "blocked"
 )
 
+const (
+	MergeFailureConflict     = fsm.VerdictMergeConflict
+	MergeFailureChecksFailed = fsm.VerdictMergeChecksFailed
+)
+
 type MergeResult struct {
 	Outcome MergeOutcome
+	Failure string
 	Reason  string
 }
 

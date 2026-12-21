@@ -27,14 +27,24 @@ func (source *fakeSource) Tasks(_ context.Context, _ model.SprintID) ([]model.Ta
 }
 
 type fakeSink struct {
-	mu     sync.Mutex
-	events []model.Event
-	err    error
+	mu         sync.Mutex
+	events     []model.Event
+	err        error
+	startedErr error
+	strictCtx  bool
 }
 
-func (sink *fakeSink) Emit(_ context.Context, event model.Event) error {
+func (sink *fakeSink) Emit(ctx context.Context, event model.Event) error {
+	if sink.strictCtx {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	if sink.err != nil {
 		return sink.err
+	}
+	if sink.startedErr != nil && event.Event == scheduler.EventTaskStarted {
+		return sink.startedErr
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
@@ -48,6 +58,34 @@ func (sink *fakeSink) snapshot() []model.Event {
 	events := make([]model.Event, len(sink.events))
 	copy(events, sink.events)
 	return events
+}
+
+type sequenceSink struct {
+	mu     sync.Mutex
+	log    []string
+	events []model.Event
+}
+
+func (sink *sequenceSink) Emit(_ context.Context, event model.Event) error {
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	sink.log = append(sink.log, event.Event+":"+string(event.TaskID))
+	sink.events = append(sink.events, event)
+	return nil
+}
+
+func (sink *sequenceSink) append(entry string) {
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	sink.log = append(sink.log, entry)
+}
+
+func (sink *sequenceSink) entries() []string {
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	entries := make([]string, len(sink.log))
+	copy(entries, sink.log)
+	return entries
 }
 
 func newTask(id string, status model.Status, dependsOn ...string) model.Task {
@@ -266,15 +304,250 @@ func TestDeterministicWaveOrder(t *testing.T) {
 	if _, err := runner.Run(t.Context(), "sprint-01"); err != nil {
 		t.Fatalf("run scheduler: %v", err)
 	}
-	var started []model.TaskID
+	firstWave := map[model.TaskID]bool{"0001": true, "0003": true}
+	started := make(map[model.TaskID]bool)
+	finished := make(map[model.TaskID]bool)
+	secondWaveSeen := false
 	for _, event := range sink.snapshot() {
-		if event.Event == scheduler.EventTaskStarted {
-			started = append(started, event.TaskID)
+		if !firstWave[event.TaskID] {
+			secondWaveSeen = true
+		} else if secondWaveSeen {
+			t.Fatalf("first wave task %s emitted %s after second wave started", event.TaskID, event.Event)
+		}
+		switch event.Event {
+		case scheduler.EventTaskStarted:
+			started[event.TaskID] = true
+		case scheduler.EventTaskFinished:
+			if !started[event.TaskID] {
+				t.Fatalf("task %s finished before started", event.TaskID)
+			}
+			finished[event.TaskID] = true
 		}
 	}
-	want := []model.TaskID{"0001", "0003", "0002", "0004"}
-	if !reflect.DeepEqual(started, want) {
-		t.Fatalf("started order %v, want %v", started, want)
+	for _, id := range []model.TaskID{"0001", "0002", "0003", "0004"} {
+		if !started[id] || !finished[id] {
+			t.Fatalf("task %s started=%v finished=%v, want both", id, started[id], finished[id])
+		}
+	}
+}
+
+func TestMaxWorkersOnePublishesOrderedTaskEvents(t *testing.T) {
+	t.Parallel()
+	tasks := []model.Task{
+		newTask("0001", model.StatusPending),
+		newTask("0002", model.StatusPending),
+	}
+	sink := &sequenceSink{}
+	stepEntered := make(chan model.TaskID, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	step := func(_ context.Context, task model.Task) (model.Status, error) {
+		sink.append("step:" + string(task.ID))
+		stepEntered <- task.ID
+		<-release
+		return model.StatusDone, nil
+	}
+	runner, err := scheduler.New(&fakeSource{tasks: tasks}, sink, step, 1)
+	if err != nil {
+		t.Fatalf("new runner: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := runner.Run(t.Context(), "sprint-01")
+		done <- runErr
+	}()
+	var first model.TaskID
+	select {
+	case first = <-stepEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first step")
+	}
+	second := model.TaskID("0001")
+	if first == second {
+		second = "0002"
+	}
+	prefix := []string{"task.started:" + string(first), "step:" + string(first)}
+	deadline := time.Now().Add(100 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if entries := sink.entries(); !reflect.DeepEqual(entries, prefix) {
+			t.Fatalf("events while slot is busy %v, want %v", entries, prefix)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	unblock()
+	select {
+	case runErr := <-done:
+		if runErr != nil {
+			t.Fatalf("run scheduler: %v", runErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for scheduler")
+	}
+	entries := sink.entries()
+	want := []string{
+		"task.started:" + string(first),
+		"step:" + string(first),
+		"task.finished:" + string(first),
+		"task.started:" + string(second),
+		"step:" + string(second),
+		"task.finished:" + string(second),
+	}
+	if !reflect.DeepEqual(entries, want) {
+		t.Fatalf("event order %v, want %v", entries, want)
+	}
+}
+
+func TestCancelBeforeSlotPublishesNoEvents(t *testing.T) {
+	t.Parallel()
+	tasks := []model.Task{
+		newTask("0001", model.StatusPending),
+		newTask("0002", model.StatusPending),
+	}
+	sink := &fakeSink{strictCtx: true}
+	entered := make(chan struct{}, 1)
+	step := func(ctx context.Context, _ model.Task) (model.Status, error) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	runner, err := scheduler.New(&fakeSource{tasks: tasks}, sink, step, 1)
+	if err != nil {
+		t.Fatalf("new runner: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := runner.Run(ctx, "sprint-01")
+		done <- runErr
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for step")
+	}
+	cancel()
+	var runErr error
+	select {
+	case runErr = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for scheduler")
+	}
+	if !errors.Is(runErr, context.Canceled) {
+		t.Fatalf("run scheduler error %v, want context.Canceled", runErr)
+	}
+	events := sink.snapshot()
+	if len(events) != 2 {
+		t.Fatalf("published %d events, want 2: %v", len(events), events)
+	}
+	startedID := events[0].TaskID
+	if events[0].Event != scheduler.EventTaskStarted {
+		t.Fatalf("first event %q, want %q", events[0].Event, scheduler.EventTaskStarted)
+	}
+	if events[1].Event != scheduler.EventTaskFinished || events[1].TaskID != startedID {
+		t.Fatalf("second event %q for task %s, want %q for task %s", events[1].Event, events[1].TaskID, scheduler.EventTaskFinished, startedID)
+	}
+	skipped := model.TaskID("0001")
+	if startedID == skipped {
+		skipped = "0002"
+	}
+	for _, event := range events {
+		if event.TaskID == skipped {
+			t.Fatalf("task %s published %q without owning a slot", skipped, event.Event)
+		}
+	}
+}
+
+func TestCancelDuringStepPublishesFinished(t *testing.T) {
+	t.Parallel()
+	tasks := []model.Task{
+		newTask("0001", model.StatusPending),
+	}
+	sink := &fakeSink{strictCtx: true}
+	entered := make(chan struct{}, 1)
+	step := func(ctx context.Context, _ model.Task) (model.Status, error) {
+		entered <- struct{}{}
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	runner, err := scheduler.New(&fakeSource{tasks: tasks}, sink, step, 1)
+	if err != nil {
+		t.Fatalf("new runner: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := runner.Run(ctx, "sprint-01")
+		done <- runErr
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for step")
+	}
+	cancel()
+	var runErr error
+	select {
+	case runErr = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for scheduler")
+	}
+	if !errors.Is(runErr, context.Canceled) {
+		t.Fatalf("run scheduler error %v, want context.Canceled", runErr)
+	}
+	events := sink.snapshot()
+	if len(events) != 2 {
+		t.Fatalf("published %d events, want 2: %v", len(events), events)
+	}
+	if events[0].Event != scheduler.EventTaskStarted {
+		t.Fatalf("first event %q, want %q", events[0].Event, scheduler.EventTaskStarted)
+	}
+	if events[1].Event != scheduler.EventTaskFinished {
+		t.Fatalf("second event %q, want %q", events[1].Event, scheduler.EventTaskFinished)
+	}
+	if events[1].Status != model.StatusBlocked {
+		t.Fatalf("finished status %q, want %q", events[1].Status, model.StatusBlocked)
+	}
+}
+
+func TestStartedEmitFailureSkipsStepAndRecordsFailure(t *testing.T) {
+	t.Parallel()
+	sinkErr := errors.New("sink unavailable")
+	sink := &fakeSink{startedErr: sinkErr}
+	var stepped atomic.Bool
+	step := func(_ context.Context, _ model.Task) (model.Status, error) {
+		stepped.Store(true)
+		return model.StatusDone, nil
+	}
+	tasks := []model.Task{
+		newTask("0001", model.StatusPending),
+	}
+	runner, err := scheduler.New(&fakeSource{tasks: tasks}, sink, step, 1)
+	if err != nil {
+		t.Fatalf("new runner: %v", err)
+	}
+	result, runErr := runner.Run(t.Context(), "sprint-01")
+	if !errors.Is(runErr, scheduler.ErrIncomplete) {
+		t.Fatalf("run scheduler error %v, want ErrIncomplete", runErr)
+	}
+	if stepped.Load() {
+		t.Fatal("step ran despite started emit failure")
+	}
+	if len(result.Failures) != 1 {
+		t.Fatalf("failures %v, want one entry", result.Failures)
+	}
+	if result.Failures[0].TaskID != "0001" {
+		t.Fatalf("failure task %s, want 0001", result.Failures[0].TaskID)
+	}
+	if !errors.Is(result.Failures[0].Err, sinkErr) {
+		t.Fatalf("failure error %v, want %v", result.Failures[0].Err, sinkErr)
+	}
+	if events := sink.snapshot(); len(events) != 0 {
+		t.Fatalf("published %d events, want none: %v", len(events), events)
 	}
 }
 

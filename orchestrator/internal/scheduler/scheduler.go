@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/fsm"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
@@ -13,6 +14,7 @@ import (
 const (
 	EventTaskStarted  = "task.started"
 	EventTaskFinished = "task.finished"
+	emitTimeout       = 5 * time.Second
 )
 
 type StepFunc func(ctx context.Context, task model.Task) (model.Status, error)
@@ -22,6 +24,7 @@ type Runner struct {
 	sink       fsm.EventSink
 	step       StepFunc
 	maxWorkers int
+	emitMu     sync.Mutex
 	locksMu    sync.Mutex
 	locks      map[model.TaskID]*sync.Mutex
 }
@@ -84,20 +87,6 @@ func (runner *Runner) Run(ctx context.Context, sprint model.SprintID) (Result, e
 }
 
 func (runner *Runner) runWave(ctx context.Context, graph *graph, ready []model.TaskID, failures map[model.TaskID]error) error {
-	for _, id := range ready {
-		task := graph.tasks[id]
-		event := model.Event{
-			Event:    EventTaskStarted,
-			SprintID: task.Sprint,
-			TaskID:   task.ID,
-			Role:     task.Role,
-			Status:   model.StatusInProgress,
-			Payload:  map[string]any{},
-		}
-		if err := runner.sink.Emit(ctx, event); err != nil {
-			return fmt.Errorf("scheduler: emit started event for %s: %w", id, err)
-		}
-	}
 	outcomes := make([]outcome, len(ready))
 	var waitGroup sync.WaitGroup
 	semaphore := make(chan struct{}, runner.maxWorkers)
@@ -107,18 +96,7 @@ func (runner *Runner) runWave(ctx context.Context, graph *graph, ready []model.T
 		waitGroup.Add(1)
 		go func() {
 			defer waitGroup.Done()
-			select {
-			case semaphore <- struct{}{}:
-				defer func() { <-semaphore }()
-			case <-ctx.Done():
-				outcomes[index] = outcome{err: ctx.Err()}
-				return
-			}
-			lock := runner.taskLock(id)
-			lock.Lock()
-			status, err := runner.step(ctx, task)
-			lock.Unlock()
-			outcomes[index] = outcome{status: status, err: err}
+			outcomes[index] = runner.runTask(ctx, task, semaphore)
 		}()
 	}
 	waitGroup.Wait()
@@ -126,24 +104,20 @@ func (runner *Runner) runWave(ctx context.Context, graph *graph, ready []model.T
 		return fmt.Errorf("scheduler: run wave: %w", err)
 	}
 	for index, id := range ready {
-		task := graph.tasks[id]
 		current := outcomes[index]
-		status := model.StatusBlocked
+		if current.emitErr != nil {
+			return fmt.Errorf("scheduler: emit finished event for %s: %w", id, current.emitErr)
+		}
+		if !current.started {
+			graph.state[id] = stateBlocked
+			if current.err != nil {
+				failures[id] = current.err
+			} else {
+				failures[id] = fmt.Errorf("scheduler: task %s did not start", id)
+			}
+			continue
+		}
 		if current.err == nil && current.status == model.StatusDone {
-			status = model.StatusDone
-		}
-		event := model.Event{
-			Event:    EventTaskFinished,
-			SprintID: task.Sprint,
-			TaskID:   task.ID,
-			Role:     task.Role,
-			Status:   status,
-			Payload:  map[string]any{},
-		}
-		if err := runner.sink.Emit(ctx, event); err != nil {
-			return fmt.Errorf("scheduler: emit finished event for %s: %w", id, err)
-		}
-		if status == model.StatusDone {
 			graph.state[id] = stateDone
 			continue
 		}
@@ -155,6 +129,55 @@ func (runner *Runner) runWave(ctx context.Context, graph *graph, ready []model.T
 		failures[id] = fmt.Errorf("scheduler: task %s finished with status %q", id, current.status)
 	}
 	return nil
+}
+
+func (runner *Runner) runTask(ctx context.Context, task model.Task, semaphore chan struct{}) outcome {
+	select {
+	case semaphore <- struct{}{}:
+		defer func() { <-semaphore }()
+	case <-ctx.Done():
+		return outcome{err: ctx.Err()}
+	}
+	if err := ctx.Err(); err != nil {
+		return outcome{err: err}
+	}
+	started := model.Event{
+		Event:    EventTaskStarted,
+		SprintID: task.Sprint,
+		TaskID:   task.ID,
+		Role:     task.Role,
+		Status:   model.StatusInProgress,
+		Payload:  map[string]any{},
+	}
+	if err := runner.emit(ctx, started); err != nil {
+		return outcome{err: fmt.Errorf("scheduler: emit started event for %s: %w", task.ID, err)}
+	}
+	lock := runner.taskLock(task.ID)
+	lock.Lock()
+	status, stepErr := runner.step(ctx, task)
+	lock.Unlock()
+	finishedStatus := model.StatusBlocked
+	if stepErr == nil && status == model.StatusDone {
+		finishedStatus = model.StatusDone
+	}
+	finished := model.Event{
+		Event:    EventTaskFinished,
+		SprintID: task.Sprint,
+		TaskID:   task.ID,
+		Role:     task.Role,
+		Status:   finishedStatus,
+		Payload:  map[string]any{},
+	}
+	emitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), emitTimeout)
+	defer cancel()
+	emitErr := runner.emit(emitCtx, finished)
+	return outcome{started: true, status: status, err: stepErr, emitErr: emitErr}
+}
+
+func (runner *Runner) emit(ctx context.Context, event model.Event) error {
+	runner.emitMu.Lock()
+	defer runner.emitMu.Unlock()
+	return runner.sink.Emit(ctx, event)
 }
 
 func (runner *Runner) taskLock(id model.TaskID) *sync.Mutex {
@@ -178,8 +201,10 @@ const (
 )
 
 type outcome struct {
-	status model.Status
-	err    error
+	started bool
+	status  model.Status
+	err     error
+	emitErr error
 }
 
 type graph struct {
