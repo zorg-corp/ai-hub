@@ -170,6 +170,40 @@ func TestMergeOutcomes(t *testing.T) {
 	}
 }
 
+func TestMergeCommitsDirtyTaskWorktree(t *testing.T) {
+	t.Parallel()
+	sc := newScenario(t)
+	writeFile(t, filepath.Join(sc.taskPath, "task.txt"), "task\n")
+	queue := sc.queueAllowingLocalCommits(t, [][]string{{"git", "rev-parse", "--is-inside-work-tree"}})
+	result, err := queue.Merge(t.Context(), merge.Request{Sprint: "sprint-01", Task: sc.task})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Outcome != merge.OutcomeMerged {
+		t.Fatalf("outcome = %q, want %q (reason %q)", result.Outcome, merge.OutcomeMerged, result.Reason)
+	}
+	if got := runGit(t, sc.repo, "show", sc.sprintBranch+":task.txt"); got != "task" {
+		t.Fatalf("sprint content = %q, want task", got)
+	}
+	if got := runGit(t, sc.repo, "log", "-1", "--format=%s", sc.taskBranch); got != "feat(sprint-01/0001): apply task changes" {
+		t.Fatalf("commit subject = %q", got)
+	}
+	if _, statErr := os.Stat(sc.taskPath); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("task worktree still exists: %v", statErr)
+	}
+}
+
+func TestMergeRejectsDirtyTaskWorktreeWithoutLocalCommits(t *testing.T) {
+	t.Parallel()
+	sc := newScenario(t)
+	writeFile(t, filepath.Join(sc.taskPath, "task.txt"), "task\n")
+	queue := sc.queue(t, [][]string{{"git", "rev-parse", "--is-inside-work-tree"}})
+	_, err := queue.Merge(t.Context(), merge.Request{Sprint: "sprint-01", Task: sc.task})
+	if !errors.Is(err, merge.ErrDirtyWorktree) {
+		t.Fatalf("merge error = %v, want %v", err, merge.ErrDirtyWorktree)
+	}
+}
+
 func TestMergeSerializesConcurrentRequests(t *testing.T) {
 	t.Parallel()
 	repository := initRepository(t)

@@ -57,15 +57,16 @@ const (
 )
 
 type Config struct {
-	RepoRoot         string
-	WorkspaceRoot    string
-	BaseBranch       string
-	Checks           [][]string
-	KeepTaskBranches bool
-	EnvAllowlist     []string
-	Env              []string
-	KillGrace        time.Duration
-	CheckTimeout     time.Duration
+	RepoRoot          string
+	WorkspaceRoot     string
+	BaseBranch        string
+	Checks            [][]string
+	KeepTaskBranches  bool
+	AllowLocalCommits bool
+	EnvAllowlist      []string
+	Env               []string
+	KillGrace         time.Duration
+	CheckTimeout      time.Duration
 }
 
 type Request struct {
@@ -91,16 +92,17 @@ type Result struct {
 }
 
 type Queue struct {
-	repoRoot         string
-	workspaceRoot    string
-	baseBranch       string
-	checks           [][]string
-	keepTaskBranches bool
-	envAllowlist     []string
-	env              []string
-	killGrace        time.Duration
-	checkTimeout     time.Duration
-	mu               sync.Mutex
+	repoRoot          string
+	workspaceRoot     string
+	baseBranch        string
+	checks            [][]string
+	keepTaskBranches  bool
+	allowLocalCommits bool
+	envAllowlist      []string
+	env               []string
+	killGrace         time.Duration
+	checkTimeout      time.Duration
+	mu                sync.Mutex
 }
 
 func New(config Config) (*Queue, error) {
@@ -131,15 +133,16 @@ func New(config Config) (*Queue, error) {
 		checkTimeout = defaultCheckTimeout
 	}
 	return &Queue{
-		repoRoot:         repoRoot,
-		workspaceRoot:    workspaceRoot,
-		baseBranch:       config.BaseBranch,
-		checks:           checks,
-		keepTaskBranches: config.KeepTaskBranches,
-		envAllowlist:     append([]string(nil), config.EnvAllowlist...),
-		env:              append([]string(nil), config.Env...),
-		killGrace:        config.KillGrace,
-		checkTimeout:     checkTimeout,
+		repoRoot:          repoRoot,
+		workspaceRoot:     workspaceRoot,
+		baseBranch:        config.BaseBranch,
+		checks:            checks,
+		keepTaskBranches:  config.KeepTaskBranches,
+		allowLocalCommits: config.AllowLocalCommits,
+		envAllowlist:      append([]string(nil), config.EnvAllowlist...),
+		env:               append([]string(nil), config.Env...),
+		killGrace:         config.KillGrace,
+		checkTimeout:      checkTimeout,
 	}, nil
 }
 
@@ -193,7 +196,7 @@ func (queue *Queue) Merge(ctx context.Context, request Request) (Result, error) 
 }
 
 func (queue *Queue) merge(ctx context.Context, request Request, result Result) (Result, error) {
-	if err := queue.requireTaskWorktree(ctx, result.TaskPath, result.TaskBranch); err != nil {
+	if err := queue.requireTaskWorktree(ctx, request, result.TaskPath, result.TaskBranch); err != nil {
 		return blocked(result, err)
 	}
 	if err := queue.prepareIntegration(ctx, result.IntegrationPath, result.SprintBranch); err != nil {
@@ -428,7 +431,7 @@ func (queue *Queue) resetIntegration(ctx context.Context, path string) error {
 	return nil
 }
 
-func (queue *Queue) requireTaskWorktree(ctx context.Context, path string, branch string) error {
+func (queue *Queue) requireTaskWorktree(ctx context.Context, request Request, path string, branch string) error {
 	registered, err := queue.worktreeList(ctx)
 	if err != nil {
 		return err
@@ -451,7 +454,62 @@ func (queue *Queue) requireTaskWorktree(ctx context.Context, path string, branch
 	if head != branch {
 		return fmt.Errorf("%w: %s is checked out on %q, want %q", ErrTaskWorktree, path, head, branch)
 	}
-	return queue.requireClean(ctx, path)
+	return queue.commitTaskChanges(ctx, path, request.Sprint, request.Task)
+}
+
+func (queue *Queue) commitTaskChanges(ctx context.Context, path string, sprint model.SprintID, task model.TaskID) error {
+	marker, err := queue.findOperationMarker(ctx, path)
+	if err != nil {
+		return err
+	}
+	if marker != "" {
+		return fmt.Errorf("%w: %s in %s", ErrOperationInProgress, marker, path)
+	}
+	dirty, err := queue.isDirty(ctx, path)
+	if err != nil {
+		return err
+	}
+	if !dirty {
+		return nil
+	}
+	if !queue.allowLocalCommits {
+		return fmt.Errorf("%w: %s", ErrDirtyWorktree, path)
+	}
+	if _, err := queue.gitIn(path).Run(ctx, "add", "-A"); err != nil {
+		return fmt.Errorf("merge: stage task changes in %s: %w", path, err)
+	}
+	args := make([]string, 0, 6)
+	configured, err := queue.gitConfigSet(ctx, path, "user.name")
+	if err != nil {
+		return err
+	}
+	if !configured {
+		args = append(args, "-c", "user.name=ai-runner")
+	}
+	configured, err = queue.gitConfigSet(ctx, path, "user.email")
+	if err != nil {
+		return err
+	}
+	if !configured {
+		args = append(args, "-c", "user.email=ai-runner@local")
+	}
+	args = append(args, "commit", "-m", fmt.Sprintf("feat(%s/%s): apply task changes", sprint, task))
+	if _, err := queue.gitIn(path).Run(ctx, args...); err != nil {
+		return fmt.Errorf("merge: commit task changes in %s: %w", path, err)
+	}
+	return nil
+}
+
+func (queue *Queue) gitConfigSet(ctx context.Context, dir string, key string) (bool, error) {
+	value, err := queue.gitIn(dir).Run(ctx, "config", "--get", key)
+	if err != nil {
+		var commandErr *gitx.CommandError
+		if errors.As(err, &commandErr) && commandErr.Code == 1 {
+			return false, nil
+		}
+		return false, fmt.Errorf("merge: read git config %s in %s: %w", key, dir, err)
+	}
+	return strings.TrimSpace(string(value.Stdout)) != "", nil
 }
 
 func (queue *Queue) requireClean(ctx context.Context, dir string) error {

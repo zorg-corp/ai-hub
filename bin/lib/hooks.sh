@@ -3,11 +3,18 @@ set -euo pipefail
 
 install_pre_commit_hook() {
   local target_dir="$1"
-  if [[ ! -d "${target_dir}/.git" ]]; then
+  if [[ ! -e "${target_dir}/.git" ]]; then
     return 0
   fi
 
-  local hook_file="${target_dir}/.git/hooks/pre-commit"
+  local hooks_dir
+  hooks_dir="$(git -C "$target_dir" rev-parse --git-path hooks)"
+  if [[ "$hooks_dir" != /* ]]; then
+    hooks_dir="${target_dir}/${hooks_dir}"
+  fi
+  mkdir -p "$hooks_dir"
+
+  local hook_file="${hooks_dir}/pre-commit"
   cat <<'HOOK' > "$hook_file"
 #!/usr/bin/env bash
 if git diff --cached --name-only | grep -q ' '; then

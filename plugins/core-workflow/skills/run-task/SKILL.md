@@ -63,7 +63,7 @@ argument-hint: "[sprint-id/NNNN | путь-к-задаче]"
 
 ## Шаг 3: Этап код-ревью (`core-workflow:reviewer`)
 1. Перед делегацией перечитай актуальную YAML-шапку и переведи задачу в `status: in_progress` (если она находится в `review` или другом статусе) и установи `active_agent: "core-workflow:reviewer"` одной правкой файла (одним `Edit`/`Write`), сохранив остальные поля без изменений. Это открывает интервал ревью, даже если задача пришла из `review` без `in_progress`.
-2. Вызови субагента **`core-workflow:reviewer`**, передав ему путь к задаче, отчет `coder` и отчет `tester`.
+2. Вызови субагента **`core-workflow:reviewer`**, передав ему путь к задаче, отчет `coder` и файл вердикта `tester`.
 3. Оцени вердикт по файлу вердикта `reviewer` (путь — по `core-workflow:workspace-paths`):
    * **`verdict: APPROVED` (задача переведена в `done`, `active_agent` очищен):** Переходи к Шагу 4 (Финализация).
    * **`verdict: CHANGES_REQUESTED` (задача возвращена в `in_progress`, `active_agent: ""`):**

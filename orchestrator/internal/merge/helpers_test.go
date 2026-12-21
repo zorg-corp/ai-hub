@@ -91,6 +91,25 @@ func (sc *scenario) queueWithBranchRetention(t *testing.T, checks [][]string, ke
 	return queue
 }
 
+func (sc *scenario) queueAllowingLocalCommits(t *testing.T, checks [][]string) *merge.Queue {
+	t.Helper()
+	queue, err := merge.New(merge.Config{
+		RepoRoot:          sc.repo,
+		WorkspaceRoot:     sc.repo,
+		BaseBranch:        "main",
+		Checks:            checks,
+		KeepTaskBranches:  true,
+		AllowLocalCommits: true,
+		EnvAllowlist:      []string{"PATH", "HOME"},
+		KillGrace:         time.Second,
+		CheckTimeout:      30 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("create merge queue: %v", err)
+	}
+	return queue
+}
+
 func initRepository(t *testing.T) string {
 	t.Helper()
 	repository := t.TempDir()

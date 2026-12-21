@@ -208,13 +208,14 @@ func buildEngine(cfg model.Config, workspaceRoot string, repoRoot string, sprint
 		return nil, err
 	}
 	merger, err := merge.New(merge.Config{
-		RepoRoot:         repoRoot,
-		WorkspaceRoot:    workspaceRoot,
-		BaseBranch:       cfg.BaseBranch,
-		Checks:           cfg.Checks,
-		KeepTaskBranches: cfg.Git.KeepTaskBranches,
-		EnvAllowlist:     cfg.EnvAllowlist,
-		Env:              []string{"AI_WORKSPACE_ROOT=" + workspaceRoot},
+		RepoRoot:          repoRoot,
+		WorkspaceRoot:     workspaceRoot,
+		BaseBranch:        cfg.BaseBranch,
+		Checks:            cfg.Checks,
+		KeepTaskBranches:  cfg.Git.KeepTaskBranches,
+		AllowLocalCommits: cfg.Git.AllowLocalCommits,
+		EnvAllowlist:      cfg.EnvAllowlist,
+		Env:               []string{"AI_WORKSPACE_ROOT=" + workspaceRoot},
 	})
 	if err != nil {
 		return nil, err
