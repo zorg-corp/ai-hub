@@ -1,0 +1,24 @@
+# Документация проекта: ai-hub
+
+Навигационный индекс архитектурной документации, контрактов взаимодействия и принятых решений.
+
+## Обзор архитектуры
+* [README.md](../README.md) — назначение репозитория, состав плагинов, установка и локальная проверка.
+* [AGENTS.md](../AGENTS.md) — главные архитектурные правила и инварианты репозитория.
+
+## Модули системы (`app_id`)
+Модули в `ai-hub` не выделены: приложение единое, `target_apps` в задачах остаётся `[]`.
+
+## Контракты и схемы данных
+* CLI, конфигурация и события оркестратора: раздел [«Оркестратор `ai-runner`» в README](../README.md#оркестратор-ai-runner-go) и пакеты `orchestrator/cmd/ai-runner`, `orchestrator/internal/config`, `orchestrator/internal/store`.
+* Схемы баз данных и миграции: не применимо (файловые артефакты и JSONL-журнал событий).
+
+## Оркестратор `ai-runner`
+* `orchestrator/` — Control Plane на Go; `ai-runner.yaml` (`.claude/ai-runner.yaml`) — Data Plane подключённого репозитория. Сборка и установка — `bin/build-runner.sh`.
+* Команды `run`, `daemon`, `version`, флаги, дефолты конфигурации и ограничения MVP описаны в [README](../README.md#оркестратор-ai-runner-go).
+* Контракт событий: append-only `.ai-workspace/events.jsonl`; шапки задач в `.ai-workspace/tasks/` — источник истины.
+
+## Архитектурные решения (ADR) и аудиты
+* [0001 — Сериализация шагов `exec-step` и последовательный порядок review-этапов](adr/0001-orchestrator-exec-step-serialization.md) — один шаг на задачу, параллелизм только между задачами, `security-reviewer` → `reviewer`.
+* [0002 — Локальные коммиты и слияние в Merge Queue без `git push`](adr/0002-orchestrator-merge-authority.md) — локальные коммиты в `feat/...` и `merge --ff-only` в `sprint/...`, `push` и `reset --hard` запрещены.
+* `docs/audits/` — отчеты архитектурных и security-аудитов.

@@ -37,8 +37,11 @@
 ai-hub/
 ├── bin/
 │   ├── lib/                     # Переиспользуемые модули инициализации (common, gitignore, hooks)
+│   ├── build-runner.sh          # Сборка Go-оркестратора ai-runner
 │   ├── init-project.sh          # CLI-инициализатор: конфиги, .gitignore, git-хуки, опционально .worktrees/
 │   └── init-worktree.sh         # Добавляет .worktrees/ в .gitignore существующего проекта
+├── docs/                        # Индекс документации и ADR оркестратора
+├── orchestrator/                # Go-оркестратор ai-runner (Control Plane)
 ├── plugins/
 │   ├── core-workflow/           # Ядро: конвейер ролей, очереди задач, отчёты, ADR и хуки безопасности
 │   ├── go-stack/                # Профиль Go: идиомы, concurrency, микросервисы, security-reviewer
@@ -128,6 +131,85 @@ claude -p --add-dir "$AI_WORKSPACE_ROOT" \
 * Для `security-reviewer` оркестратор сам сохраняет отчёт, так как агент не имеет прав записи.
 * В headless-режиме при критической неоднозначности агент переводит задачу в `blocked`, а не ждёт ответа.
 * Если project settings не загружены (свежий клон или `claude -p` без trust), используйте `claude --plugin-dir ./plugins` или `CLAUDE_CODE_PLUGIN_DIRS`; при необходимости — `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`.
+
+## Оркестратор `ai-runner` (Go)
+
+Go-оркестратор `orchestrator/` реализует модель **Control Plane / Data Plane**: бинарник собирается один раз в `ai-hub`, а подключаемый репозиторий хранит только конфигурацию `.claude/ai-runner.yaml` и артефакты `.ai-workspace/`. Навигация по архитектурной документации — [`docs/index.md`](docs/index.md).
+
+### Сборка и установка
+
+```bash
+./bin/build-runner.sh
+./bin/build-runner.sh --output /usr/local/bin/ai-runner
+```
+
+* Скрипт неинтерактивен, возвращает ненулевой код при ошибке сборки и печатает путь установленного бинарника.
+* По умолчанию бинарник устанавливается в `~/.local/bin/ai-runner`; `--output <path>` переопределяет путь и создаёт родительский каталог.
+* Сборка выполняется из `orchestrator/` с `CGO_ENABLED=0`, `-trimpath` и встраиванием версии через `-ldflags "-X main.version=..."`; версия берётся из `git describe --tags --always --dirty`, при недоступности Git — `0.1.0`.
+
+### Команды и флаги
+
+```text
+ai-runner run --sprint=<sprint-id> [--max-workers=<n>] [--config=<path>] [--workspace=<dir>] [--model <role>=<name>]... [--dry-run]
+ai-runner daemon --sprint=<sprint-id> [--interval=<duration>] [--max-workers=<n>]
+ai-runner version
+```
+
+* `run` — одноразовый прогон спринта до `done`/`blocked`; `--dry-run` печатает разрешённый план без запуска шагов.
+* `daemon` — опрос очереди с интервалом (по умолчанию `30s`) до `SIGINT`/`SIGTERM`; завершает дочерние процессы и сохраняет worktree для resume.
+* `version` — печать встроенной версии бинарника.
+* Флаги: `--sprint` обязателен для `run` и `daemon`; `--max-workers` ограничивает параллелизм между задачами; `--config` задаёт путь к YAML-конфигурации; `--workspace` переопределяет корень `.ai-workspace/` (иначе `AI_WORKSPACE_ROOT`, затем `cwd`); `--model <role>=<name>` повторяем и переопределяет модель роли (`coder`, `tester`, `reviewer`, `security-reviewer`).
+* Коды выхода: `0` — все задачи `done`; `1` — есть `blocked`/недостижимые задачи или незавершённый прогон; `2` — ошибка аргументов, конфигурации или workspace.
+
+### Конфигурация
+
+Файл `.claude/ai-runner.yaml` опционален: при отсутствии используются встроенные дефолты, неизвестные ключи отклоняются.
+
+```yaml
+project_id: my-project
+base_branch: main
+sprint_branch: "sprint/{sprint}"
+max_workers: 3
+max_attempts: 3
+max_merge_attempts: 2
+models:
+  coder: sonnet
+  tester: sonnet
+  reviewer: opus
+  security-reviewer: opus
+timeouts_min:
+  coder: 60
+  tester: 30
+  reviewer: 20
+  security-reviewer: 20
+checks: []
+git:
+  allow_local_commits: true
+  keep_task_branches: true
+claude:
+  extra_args: []
+  allowed_tools: []
+  permission_mode: acceptEdits
+  structured_output: false
+env_allowlist:
+  - PATH
+  - HOME
+  - ANTHROPIC_API_KEY
+```
+
+### События
+
+Журнал `.ai-workspace/events.jsonl` — append-only поток событий с полями `schema_version`, `event_id`, `event`, `project_id`, `sprint_id`, `task_id`, `role`, `status`, `payload`, `timestamp`. Запись идёт под `flock`; при старте журнал проигрывается для восстановления счётчиков попыток и незавершённых шагов. Источник истины — YAML-шапки задач в `.ai-workspace/tasks/`.
+
+### Git и слияние
+
+`ai-runner` выполняет локальные коммиты в ветках `feat/<sprint-id>/<NNNN>` и `git merge --ff-only` в локальную ветку `sprint/<sprint-id>` через выделенный integration-worktree. `git push` и `git reset --hard` из оркестратора запрещены; публикацию веток выполняет разработчик вручную. Подробности — в [ADR 0002](docs/adr/0002-orchestrator-merge-authority.md).
+
+### Ограничения MVP
+
+* Review одной задачи выполняется последовательно: `security-reviewer` → `reviewer`; параллелизм допускается только между разными задачами (см. [ADR 0001](docs/adr/0001-orchestrator-exec-step-serialization.md)).
+* Реализованы только локальные файловые адаптеры `FileTaskSource` и `JSONLFileSink`; сетевых адаптеров (NATS JetStream, gRPC) нет.
+* `daemon` — polling-цикл без сетевого API, UI и распределённого запуска.
 
 ---
 
