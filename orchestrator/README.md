@@ -18,7 +18,8 @@ Go-модуль `orchestrator/` реализует детерминирован�
 | `internal/config` | Загрузка и валидация `.claude/ai-runner.yaml`, дефолты, строгий разбор (неизвестные ключи отклоняются), переопределения моделей. |
 | `internal/proc` | Безопасный запуск дочерних процессов через `exec.CommandContext`: allowlist окружения, группа процессов, `SIGTERM` → `SIGKILL`, grace-период. |
 | `internal/gitx` | Обёртка над `git`: argv-массивы без `sh -c`, allowlist окружения, `CommandError` с кодом выхода и stderr. |
-| `internal/store` | Файловые адаптеры Data Plane: `FileTaskSource`, `FileTaskWriter`, `JSONLFileSink`; чтение/запись YAML-шапок, append-only журнал, replay, файловые блокировки. |
+| `internal/store` | Файловые адаптеры Data Plane: `FileTaskSource`, `FileTaskWriter`, `FilePlanSource`, `JSONLFileSink`; чтение/запись YAML-шапок, append-only журнал, replay, файловые блокировки. |
+| `internal/plan` | Контур планирования: чистый FSM (`New`/`Drafting`/`AwaitingFeedback`/`Slicing`/`ReadyToRun`/`Blocked`), гибридный `Feedback`, `Question`, восстановление из журнала, порты `TaskSource`/`EventLog`/`Agent` и сервис итераций. |
 | `internal/fsm` | Конечный автомат задачи: состояния, вердикты, переходы, лимиты попыток и попыток слияния, порт `EventSink`. |
 | `internal/scheduler` | Волновой DAG-планировщик: готовность по `depends_on`, семафор `max_workers`, недостижимые задачи, пер-задачные блокировки, события `task.started`/`task.finished`. |
 | `internal/sandbox` | `GitWorktreeSandbox`: идемпотентный `Ensure`, создание/удаление worktree и ветки `feat/<sprint-id>/<NNNN>`. |
@@ -79,7 +80,6 @@ New ──(coder)──► Coding ──► Testing ──PASS──► Security
 
 ### 3.4 Merge Queue
 
-1. Все слияния сериализуются единым диспетчером: `sync.Mutex` в процессе и `flock` на `.ai-workspace/.locks/git-merge.lock`.
 2. Проверяется, что task-worktree зарегистрирован, находится на ветке `feat/...` и чист (нет незавершённых git-операций).
 3. Integration-worktree `.worktrees/_integration` готовится на ветке `sprint/<sprint-id>`; при отсутствии ветка создаётся от `base_branch`.
 4. Task-ветка ребейзится на ветку спринта; при конфликте выполняется `git rebase --abort`, integration-worktree сбрасывается, результат — `rework` с видом `CONFLICT`.
@@ -87,11 +87,35 @@ New ──(coder)──► Coding ──► Testing ──PASS──► Security
 6. Выполняется `git merge --ff-only` в integration-worktree; затем task-worktree удаляется, а ветка задачи удаляется только при `keep_task_branches: false` и только если она полностью слита в ветку спринта.
 7. Ошибки инфраструктуры, отмена контекста и провал `ff-only` переводят задачу в `blocked`, но integration-worktree в этих случаях гарантированно сбрасывается. Ошибка очистки после успешного слияния не меняет исход `merged`, а попадает в `reason`.
 
+### 3.5 Интерактивный цикл планирования
+
+Отдельный от исполнения Human-in-the-Loop контур (см. [ADR 0003](../docs/adr/0003-orchestrator-interactive-planning.md)):
+
+```text
+New ──statement.submitted──► Drafting ──plan.ready──► AwaitingFeedback
+                                 ▲                          │
+                                 │                    plan.feedback (approved=false)
+                                 └──────────────────────────┘
+                                                        │ plan.feedback + plan.approved (approved=true)
+                                                        ▼
+                                                     Slicing ──tasks.sliced──► ReadyToRun
+
+Любая ошибка агента, явная блокировка или превышение plan.max_iterations ──► Blocked
+```
+
+* **Команды.** `FilePlanSource` читает существующие постановки `.ai-workspace/reports/<sprint-id>/statements/<NNNN>-*.md` и файлы обратной связи `.ai-workspace/plan/<sprint-id>/<NNNN>/feedback-<NNNN>.json`; `plan.Service` идемпотентно проигрывает команды по журналу.
+* **Feedback.** Контракт `{feedback_id, sprint, statement, answers, prompt, approved}`: ключи `answers` обязаны совпадать с `id` вопросов, значение либо входит в `options`, либо при `allow_free_text: true` является непустым текстом; `prompt` ограничен 64 КиБ без нулевых байтов; полный набор ответов требуется только при пустом `prompt` и `approved: false` — непустой `prompt` (prompt-only) разрешает пустой или частичный `answers`, а `approved: true` допустим без ответов. Ошибка валидации отклоняется без изменения состояния: план остаётся в `AwaitingFeedback`, plan-события не публикуются. Путь доставленного файла пишется в payload `plan.feedback` необязательным полем `feedback_path`; журналы без него читаются, а `planAgent` при пустом пути материализует feedback через `WriteFeedback` (идемпотентно по `feedback_id`).
+* **События.** В общий `.ai-workspace/events.jsonl` пишутся `statement.submitted`, `plan.ready`, `plan.feedback`, `plan.approved`, `tasks.sliced`; поля `task_id`, `role`, `status` у них пустые, и `engine` не меняет по ним прогресс задач.
+* **Сессии.** `worker` извлекает `session_id` из JSON-конверта `claude -p` и добавляет `--resume`; при недоступности сессии выполняется ровно одна повторная попытка без `--resume`, а в payload события появляется `resume_fallback: true`.
+* **Восстановление.** `statement.submitted` без `plan.ready` → `Drafting` с сохранёнными `PendingFeedback` и `feedback_path` (повторный черновик использует их, не дублируя `plan.feedback`); последний `plan.ready` без `plan.feedback` → `AwaitingFeedback` с `session_id`, `plan_path` и `questions`; `plan.approved` без `tasks.sliced` → `Slicing`; `tasks.sliced` → `ReadyToRun` без повторной нарезки. Из `Slicing` шаг нарезки возобновляется с approved feedback: `plan.approved` публикуется только при отсутствии в журнале (ровно один раз), `tasks.sliced` — ровно один раз, а `max_iterations` восстановлением не растёт.
+* **Sidecar.** Машинное состояние плана хранится в `.ai-workspace/reports/<sprint-id>/architect/<NNNN>-<slug>-plan.json` и обновляется последним; Markdown-план остаётся человекочитаемым документом.
+
 ## 4. Команды, флаги и коды выхода
 
 ```text
 ai-runner run --sprint=<sprint-id> [--max-workers=<n>] [--config=<path>] [--workspace=<dir>] [--model <role>=<name>]... [--dry-run]
 ai-runner daemon --sprint=<sprint-id> [--interval=<duration>] [--max-workers=<n>] [--config=<path>] [--workspace=<dir>]
+ai-runner plan --sprint=<sprint-id> --statement=<NNNN> [--feedback=<path.json> | --prompt=<text> | --approve] [--config=<path>] [--workspace=<dir>]
 ai-runner version
 ```
 
@@ -115,15 +139,18 @@ daemon flags:
   --workspace=<dir>         workspace root override
 ```
 
-* `run` выполняет один прогон спринта до `done`/`blocked` и печатает сводку.
-* `daemon` циклически повторяет прогон с интервалом `--interval` до `SIGINT`/`SIGTERM`; при отмене дочерние группы процессов завершаются, а worktree сохраняются для продолжения.
+* `run` выполняет один прогон спринта до `done`/`blocked` и печатает сводку; это чисто исполнительная команда.
+* `daemon` на каждом тике сначала обрабатывает команды планирования, затем запускает `engine.Run`, если после `tasks.sliced` план перешёл в `ReadyToRun` или в очереди появились задачи; цикл продолжается до `SIGINT`/`SIGTERM`, а при отмене дочерние группы процессов завершаются, worktree сохраняются для продолжения.
+* `plan` выполняет один шаг цикла планирования: первый запуск без обратной связи печатает `plan_path`, `questions` и `session_id` и завершается кодом `3`; `--feedback=<path.json>` доставляет гибридный ответ (несовместим с `--prompt` и `--approve`); `--prompt` и `--approve` создают файл обратной связи в `.ai-workspace/plan/`; `--prompt` работает без ответов на вопросы (prompt-only), а частичные `answers` допустимы при непустом `prompt`; `--approve --prompt` допустим. `--approve` только нарезает задачи, печатает `task_ids` и завершается кодом `0`, не запуская исполнение.
+* Флаги `plan` проверяются с учётом состояния: `New`/`Drafting`/`Blocked` принимают только запуск без флагов (черновик, восстановление черновика с сохранённым feedback или no-op с печатью состояния); `AwaitingFeedback` принимает `--feedback`/`--prompt` (итерация), `--approve` (нарезка) и `--approve --prompt` (нарезка с финальным prompt); `Slicing` — только отсутствие флагов или чистый `--approve` (возобновление нарезки); `ReadyToRun` — отсутствие флагов или `--approve` (идемпотентный no-op с печатью `task_ids`). Несовместимые с состоянием флаги завершаются кодом `2` без plan-событий.
 * `version` печатает `ai-runner <version>`; версия встраивается при сборке (`bin/build-runner.sh`), при недоступности Git используется `0.1.0`.
 
 Коды выхода:
 
-* `0` — все задачи спринта `done` (для `daemon` — также штатное завершение по сигналу).
-* `1` — прогон незавершён: есть `blocked`/`unreachable`/`failures` или ошибка выполнения.
-* `2` — ошибка аргументов, конфигурации, workspace или инициализации движка (для `daemon` — до старта цикла).
+* `0` — все задачи спринта `done`; для `daemon` — также штатное завершение по сигналу; для `plan` — успешная нарезка (`task_ids`) либо идемпотентный `ReadyToRun` без `--feedback`/`--prompt`.
+* `1` — прогон незавершён: есть `blocked`/`unreachable`/`failures` или ошибка выполнения; для `plan` — только план в состоянии `Blocked`.
+* `2` — ошибка аргументов, конфигурации, workspace, отсутствующая постановка, ошибка валидации feedback или флаги, несовместимые с состоянием плана (план при этом не меняется, plan-события не публикуются); сюда же относится остаточное промежуточное состояние `Drafting`/`Slicing` после шага.
+* `3` — `plan` ожидает утверждения (`AwaitingFeedback`).
 
 ### Формат `.claude/ai-runner.yaml`
 
@@ -155,6 +182,10 @@ claude:
   allowed_tools: []
   permission_mode: acceptEdits
   structured_output: false
+plan:
+  model: opus
+  timeout_min: 30
+  max_iterations: 10
 env_allowlist:
   - PATH
   - HOME
@@ -172,6 +203,7 @@ env_allowlist:
 * `git.allow_local_commits` принимается для совместимости; в MVP локальные коммиты разрешены всегда.
 * `git.keep_task_branches: false` удаляет слитую ветку `feat/...` после успешного merge.
 * `claude.permission_mode` передаётся в `--permission-mode`; `extra_args` добавляются в argv. Поля `allowed_tools` и `structured_output` разбираются и валидируются, но в текущей версии не влияют на вызов.
+* `plan.model` — модель шага `plan-step`, по умолчанию `opus`; `plan.timeout_min` — таймаут шага планирования; `plan.max_iterations` — предел feedback-итераций (по умолчанию `10`, при превышении план переходит в `Blocked`).
 * `env_allowlist` — переменные окружения, наследуемые дочерними процессами; `AI_WORKSPACE_ROOT` добавляется всегда.
 
 Вызов шага формируется как:
@@ -187,11 +219,13 @@ claude -p "/core-workflow:exec-step <sprint-id>/<NNNN> --role=<role>" \
 1. **Инициализация Data Plane.** В целевом репозитории выполните `./bin/init-project.sh ../my-service --stack=go --worktrees`: скрипт создаёт `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `.claude/rules/workspace-paths.md`, `docs/index.md` и добавляет `.worktrees/` в `.gitignore`. Для уже существующего проекта каталог добавляет `./bin/init-worktree.sh ../my-service`.
 2. **Сборка Control Plane.** В `ai-hub` выполните `./bin/build-runner.sh --output ~/.local/bin/ai-runner`.
 3. **Конфигурация.** При необходимости создайте `.claude/ai-runner.yaml` в целевом репозитории (см. раздел 4); без файла используются дефолты.
-4. **Создание задач.** Через `core-workflow` (`/core-workflow:create-task` и нарезку `architect`) в репозитории появляются `.ai-workspace/tasks/sprint-01/<role>/<NNNN>-<slug>.md` с YAML-шапкой (`status`, `depends_on`, `report_path`, `test_cases`), исходные постановки — в `.ai-workspace/reports/sprint-01/statements/`.
-5. **Проверка плана.** Из корня целевого репозитория: `ai-runner run --sprint=sprint-01 --dry-run` — печатает задачи, роли, статусы и зависимости без запуска.
-6. **Прогон.** `ai-runner run --sprint=sprint-01` или `ai-runner daemon --sprint=sprint-01 --interval=30s` для постоянного опроса очереди.
-7. **Артефакты.** Шапки задач получают финальные `status`; вердикты сохраняются в `.ai-workspace/reports/sprint-01/{tester,reviewer,security}/<NNNN>.md` (архив прошлых попыток — в `archive/`); события пишутся в `.ai-workspace/events.jsonl`; результаты сливаются в локальную ветку `sprint/sprint-01`; временные worktree удаляются.
-8. **Ручное слияние.** Разработчик вручную выполняет в основном checkout:
+4. **Создание постановки.** Через `core-workflow` (`/core-workflow:create-task`) исходная постановка сохраняется в `.ai-workspace/reports/sprint-01/statements/<NNNN>-<slug>.md`; файл неизменяем и создаётся внешним адаптером, UI или `create-task`.
+5. **Планирование.** `ai-runner plan --sprint=sprint-01 --statement=0001` создаёт черновик плана, печатает `plan_path`, `questions` и `session_id` и завершается кодом `3`. Ответы доставляются `--feedback=<path.json>` или `--prompt`; `ai-runner plan --sprint=sprint-01 --statement=0001 --approve` нарезает задачи и печатает `task_ids` (код `0`). `daemon` делает то же автоматически и после `tasks.sliced` сразу запускает исполнение на том же тике.
+6. **Создание задач.** Утверждённая нарезка создаёт `.ai-workspace/tasks/sprint-01/<role>/<NNNN>-<slug>.md` с YAML-шапкой (`status`, `depends_on`, `report_path`, `test_cases`).
+7. **Проверка плана.** Из корня целевого репозитория: `ai-runner run --sprint=sprint-01 --dry-run` — печатает задачи, роли, статусы и зависимости без запуска.
+8. **Прогон.** `ai-runner run --sprint=sprint-01` или `ai-runner daemon --sprint=sprint-01 --interval=30s` для постоянной обработки планирования и опроса очереди.
+9. **Артефакты.** Шапки задач получают финальные `status`; вердикты сохраняются в `.ai-workspace/reports/sprint-01/{tester,reviewer,security}/<NNNN>.md` (архив прошлых попыток — в `archive/`); события пишутся в `.ai-workspace/events.jsonl`; результаты сливаются в локальную ветку `sprint/sprint-01`; временные worktree удаляются.
+10. **Ручное слияние.** Разработчик вручную выполняет в основном checkout:
 
    ```bash
    git checkout main
@@ -209,11 +243,14 @@ claude -p "/core-workflow:exec-step <sprint-id>/<NNNN> --role=<role>" \
 | `TaskSource` | `Tasks(ctx, sprint)` — чтение очереди задач | `store.FileTaskSource` (адаптер в `cmd/ai-runner/adapters.go`) |
 | `TaskState` | `Status`, `SetStatus`, `Verdict`, `ResetVerdict` — шапка задачи и вердикты | `fileTaskState` в `cmd/ai-runner/adapters.go` |
 | `EventSink` / `EventLog` | `Emit`, `Replay` — публикация и проигрывание событий | `store.JSONLFileSink`, адаптер `eventLog` |
+| `plan.TaskSource` | `Pending(ctx, sprint)` — команды планирования (постановки и feedback) | `store.FilePlanSource` |
+| `plan.EventLog` | `Emit`, `Replay` — plan-события в общем журнале | `store.JSONLFileSink`, адаптер `planEventLog` |
+| `plan.Agent` | `Run(ctx, request)` — шаг `plan-step` с `SessionID`, `Approved` и `Feedback` | `worker.ClaudeRunner` в режиме `plan`, адаптер `planAgent` |
 | `AgentRunner` / `Agent` | запуск шага роли и возврат `Status`/`Verdict`/`ExitCode`/`Stderr` | `worker.ClaudeRunner`, адаптер `claudeAgent` |
 | `Sandbox` | `Ensure(ctx, sprint, task)` — изолированное рабочее дерево | `sandbox.GitWorktreeSandbox`, адаптер `worktreeSandbox` |
 | `Merger` | `Merge(ctx, sprint, task)` — исход слияния `merged`/`rework`/`blocked` | `merge.Queue`, адаптер `mergeQueue` |
 
-Все адаптеры собираются в `buildEngine` (`orchestrator/cmd/ai-runner/adapters.go`). Сетевые адаптеры (NATS JetStream, gRPC, UI) в MVP не реализованы: они добавляются как новые реализации этих портов в `cmd/ai-runner` или отдельном пакете `internal/...` и подключаются в `buildEngine`, не протекая файловыми путями в `internal/engine`.
+Все адаптеры собираются в `buildEngine` (`orchestrator/cmd/ai-runner/adapters.go`), контур планирования — в `buildPlanDependencies`. Сетевые адаптеры (NATS JetStream, gRPC, UI) в MVP не реализованы: они добавляются как новые реализации этих портов в `cmd/ai-runner` или отдельном пакете `internal/...` и подключаются при сборке, не протекая файловыми путями в `internal/engine` и `internal/plan`.
 
 ## 7. Восстановление после сбоев
 
@@ -222,11 +259,13 @@ claude -p "/core-workflow:exec-step <sprint-id>/<NNNN> --role=<role>" \
 3. **Разблокировка `blocked`.** Устраните причину (конфликт, падение проверок, ошибка конфигурации), затем в YAML-шапке задачи выставьте `status: in_progress` для продолжения с последнего завершённого шага или `status: pending` для перезапуска конвейера с начала. Счётчики попыток берутся из журнала; для полного сброса лимитов архивируйте `events.jsonl` и сбросьте задачу в `pending`.
 4. **Целостность `events.jsonl`.** Перед append проверяется последний байт файла: при отсутствии `\n` корректная последняя строка дополняется переводом строки, а незавершённый фрагмент обрезается. Replay игнорирует незакрытую последнюю строку, поэтому обрыв записи не ломает восстановление.
 5. **Очистка `.worktrees/`.** Посмотрите список: `git worktree list --porcelain`. Удалите оставшиеся task-worktree командой `git worktree remove --force .worktrees/wt-<sprint-id>-<NNNN>`, затем выполните `git worktree prune`. Integration-worktree `.worktrees/_integration` сбрасывается автоматически при ошибке ребейза, провале проверок и отмене контекста; вручную его можно удалить той же парой команд. Незавершённые ветки `feat/<sprint-id>/<NNNN>` удаляются через `git branch -D`.
-6. **Отмена и сигналы.** `SIGINT`/`SIGTERM` отменяют контекст: дочерние группы процессов завершаются (`SIGTERM`, затем `SIGKILL` после grace-периода), task-worktree сохраняются для resume, integration-worktree при слиянии сбрасывается.
+6. **Контур планирования.** `plan.Service` восстанавливает состояние из тех же `events.jsonl`: `statement.submitted` без `plan.ready` возвращает `Drafting` вместе с сохранёнными `PendingFeedback`/`feedback_path` и повторяет черновик с этим feedback; последний `plan.ready` без `plan.feedback` — `AwaitingFeedback` с `session_id`, `plan_path` и `questions`; `plan.approved` без `tasks.sliced` — `Slicing`, из которого шаг нарезки возобновляется по approved feedback; `tasks.sliced` — `ReadyToRun`. Повторная доставка постановки или feedback с тем же идентификатором идемпотентна; `plan.approved` при восстановлении публикуется заново только если его нет в журнале (ровно один раз), `tasks.sliced` публикуется ровно один раз, а `max_iterations` восстановлением не увеличивается. При недоступности `--resume` выполняется одна повторная попытка без сессии, помеченная `resume_fallback: true`.
+7. **Отмена и сигналы.** `SIGINT`/`SIGTERM` отменяют контекст: дочерние группы процессов завершаются (`SIGTERM`, затем `SIGKILL` после grace-периода), task-worktree сохраняются для resume, integration-worktree при слиянии сбрасывается.
 
 ## 8. Ограничения MVP
 
 * Review одной задачи последователен: `security-reviewer` → `reviewer`; параллелизм допускается только между разными задачами ([ADR 0001](../docs/adr/0001-orchestrator-exec-step-serialization.md)).
 * Реализованы только локальные файловые адаптеры; сетевых (NATS JetStream, gRPC) и UI нет.
 * `daemon` — polling-цикл без распределённого запуска; лимиты попыток и слияний задаются конфигурацией.
+* Разные постановки в MVP планируются последовательно; ручной `plan --approve` не запускает исполнение — handoff выполняет только `daemon`.
 * `git push` и `git reset --hard` из оркестратора запрещены; слияние выполняется только локально ([ADR 0002](../docs/adr/0002-orchestrator-merge-authority.md)).

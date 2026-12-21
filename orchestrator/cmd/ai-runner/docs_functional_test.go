@@ -22,6 +22,80 @@ func TestReadmeDaemonFlagsMatchUsage(t *testing.T) {
 	}
 }
 
+func TestReadmesDocumentPlanContracts(t *testing.T) {
+	t.Parallel()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve test file path")
+	}
+	packageDirectory := filepath.Dir(file)
+	common := []string{
+		"ai-runner plan --sprint=<sprint-id> --statement=<NNNN>",
+		"--feedback=<path.json>",
+		"--approve",
+		"plan_path",
+		"questions",
+		"session_id",
+		"task_ids",
+		"`0` — все задачи",
+		"`1` — ",
+		"`2` — ошибка аргументов",
+		"`3` — `plan` ожидает утверждения (`AwaitingFeedback`)",
+		"в состоянии `Blocked`",
+		"ошибка валидации feedback",
+		"prompt-only",
+		"восстановление черновика с сохранённым feedback",
+		"проверяются с учётом состояния",
+		"чистый `--approve`",
+		"идемпотентный `ReadyToRun` без `--feedback`/`--prompt`",
+		"Несовместимые с состоянием флаги завершаются кодом `2` без plan-событий",
+		"statement.submitted",
+		"plan.ready",
+		"plan.feedback",
+		"plan.approved",
+		"tasks.sliced",
+		"internal/plan",
+	}
+	documents := []struct {
+		name     string
+		path     string
+		required []string
+	}{
+		{
+			name: "orchestrator readme",
+			path: filepath.Join(packageDirectory, "..", "..", "README.md"),
+			required: append(append([]string(nil), common...),
+				"`plan.TaskSource`",
+				"`plan.EventLog`",
+				"`plan.Agent`",
+			),
+		},
+		{
+			name: "root readme",
+			path: filepath.Join(packageDirectory, "..", "..", "..", "README.md"),
+			required: append(append([]string(nil), common...),
+				"порты `TaskSource`, `EventLog`, `Agent`",
+			),
+		},
+	}
+	for _, document := range documents {
+		document := document
+		t.Run(document.name, func(t *testing.T) {
+			t.Parallel()
+			data, err := os.ReadFile(document.path)
+			if err != nil {
+				t.Fatalf("read %s: %v", document.path, err)
+			}
+			content := string(data)
+			for _, want := range document.required {
+				if !strings.Contains(content, want) {
+					t.Fatalf("%s does not document %q", document.path, want)
+				}
+			}
+		})
+	}
+}
+
 func readReadmeFile(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)

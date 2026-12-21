@@ -35,7 +35,14 @@ type fileConfig struct {
 	Checks           [][]string        `yaml:"checks"`
 	Git              *gitFileConfig    `yaml:"git"`
 	Claude           *claudeFileConfig `yaml:"claude"`
+	Plan             *planFileConfig   `yaml:"plan"`
 	EnvAllowlist     []string          `yaml:"env_allowlist"`
+}
+
+type planFileConfig struct {
+	Model         *string `yaml:"model"`
+	TimeoutMin    *int    `yaml:"timeout_min"`
+	MaxIterations *int    `yaml:"max_iterations"`
 }
 
 type gitFileConfig struct {
@@ -85,6 +92,11 @@ func Default() model.Config {
 		Claude: model.ClaudeConfig{
 			PermissionMode: "acceptEdits",
 		},
+		Plan: model.PlanConfig{
+			Model:         "opus",
+			TimeoutMin:    30,
+			MaxIterations: 10,
+		},
 		EnvAllowlist: []string{"PATH", "HOME", "ANTHROPIC_API_KEY"},
 	}
 }
@@ -124,6 +136,15 @@ func Validate(cfg model.Config) error {
 	}
 	if strings.TrimSpace(cfg.Claude.PermissionMode) == "" {
 		return errors.New("config: claude.permission_mode must not be empty")
+	}
+	if err := validateModel(strings.TrimSpace(cfg.Plan.Model)); err != nil {
+		return fmt.Errorf("config: plan.model: %w", err)
+	}
+	if cfg.Plan.TimeoutMin < 1 {
+		return fmt.Errorf("config: plan.timeout_min must be positive, got %d", cfg.Plan.TimeoutMin)
+	}
+	if cfg.Plan.MaxIterations < 1 {
+		return fmt.Errorf("config: plan.max_iterations must be at least 1, got %d", cfg.Plan.MaxIterations)
 	}
 	for role := range cfg.Models {
 		if err := role.Validate(); err != nil {
@@ -269,6 +290,26 @@ func (raw fileConfig) apply(cfg *model.Config) error {
 		}
 		if raw.Claude.StructuredOutput != nil {
 			cfg.Claude.StructuredOutput = *raw.Claude.StructuredOutput
+		}
+	}
+	if raw.Plan != nil {
+		if raw.Plan.Model != nil {
+			if err := validateModel(*raw.Plan.Model); err != nil {
+				return fmt.Errorf("config: plan.model: %w", err)
+			}
+			cfg.Plan.Model = *raw.Plan.Model
+		}
+		if raw.Plan.TimeoutMin != nil {
+			if *raw.Plan.TimeoutMin < 1 {
+				return fmt.Errorf("config: plan.timeout_min must be positive, got %d", *raw.Plan.TimeoutMin)
+			}
+			cfg.Plan.TimeoutMin = *raw.Plan.TimeoutMin
+		}
+		if raw.Plan.MaxIterations != nil {
+			if *raw.Plan.MaxIterations < 1 {
+				return fmt.Errorf("config: plan.max_iterations must be at least 1, got %d", *raw.Plan.MaxIterations)
+			}
+			cfg.Plan.MaxIterations = *raw.Plan.MaxIterations
 		}
 	}
 	if raw.EnvAllowlist != nil {

@@ -152,14 +152,16 @@ Go-оркестратор `orchestrator/` реализует модель **Cont
 ```text
 ai-runner run --sprint=<sprint-id> [--max-workers=<n>] [--config=<path>] [--workspace=<dir>] [--model <role>=<name>]... [--dry-run]
 ai-runner daemon --sprint=<sprint-id> [--interval=<duration>] [--max-workers=<n>] [--config=<path>] [--workspace=<dir>]
+ai-runner plan --sprint=<sprint-id> --statement=<NNNN> [--feedback=<path.json> | --prompt=<text> | --approve] [--config=<path>] [--workspace=<dir>]
 ai-runner version
 ```
 
-* `run` — одноразовый прогон спринта до `done`/`blocked`; `--dry-run` печатает разрешённый план без запуска шагов.
-* `daemon` — опрос очереди с интервалом (по умолчанию `30s`) до `SIGINT`/`SIGTERM`; завершает дочерние процессы и сохраняет worktree для resume.
+* `run` — одноразовый прогон спринта до `done`/`blocked`; `--dry-run` печатает разрешённый план без запуска шагов. Это чисто исполнительная команда.
+* `daemon` — на каждом тике сначала обрабатывает команды планирования, затем запускает исполнение, если после `tasks.sliced` план перешёл в `ReadyToRun` или в очереди появились задачи; работает до `SIGINT`/`SIGTERM` и сохраняет worktree для resume.
+* `plan` — один шаг интерактивного цикла: первый запуск печатает `plan_path`, `questions` и `session_id` (код `3`); `--feedback=<path.json>` доставляет гибридный ответ и несовместим с `--prompt`/`--approve`; `--prompt` работает без ответов на вопросы (prompt-only), а при непустом `prompt` допустимы частичные `answers`; `--approve` (допустим вместе с `--prompt`) только нарезает задачи, печатает `task_ids` и завершается кодом `0`, не запуская исполнение. Флаги проверяются с учётом состояния: `New`/`Drafting`/`Blocked` принимают только запуск без флагов (черновик, восстановление черновика с сохранённым feedback или no-op), `AwaitingFeedback` — `--feedback`/`--prompt` или `--approve`, `Slicing` — отсутствие флагов или чистый `--approve` (возобновление нарезки), `ReadyToRun` — отсутствие флагов или `--approve` (идемпотентный no-op). Несовместимые с состоянием флаги завершаются кодом `2` без plan-событий. Контракт и FSM описаны в [ADR 0003](docs/adr/0003-orchestrator-interactive-planning.md).
 * `version` — печать встроенной версии бинарника.
-* Флаги: `--sprint` обязателен для `run` и `daemon`; `--max-workers` ограничивает параллелизм между задачами; `--config` задаёт путь к YAML-конфигурации (относительный путь трактуется от `cwd`); `--workspace` переопределяет корень `.ai-workspace/` (иначе `AI_WORKSPACE_ROOT`, затем `cwd`); `--model <role>=<name>` повторяем и переопределяет модель роли (`coder`, `tester`, `reviewer`, `security-reviewer`) и поддерживается только в `run`.
-* Коды выхода: `0` — все задачи `done`; `1` — есть `blocked`/недостижимые задачи или незавершённый прогон; `2` — ошибка аргументов, конфигурации или workspace.
+* Флаги: `--sprint` обязателен для `run`, `daemon` и `plan`; `--max-workers` ограничивает параллелизм между задачами; `--config` задаёт путь к YAML-конфигурации (относительный путь трактуется от `cwd`); `--workspace` переопределяет корень `.ai-workspace/` (иначе `AI_WORKSPACE_ROOT`, затем `cwd`); `--model <role>=<name>` повторяем и переопределяет модель роли (`coder`, `tester`, `reviewer`, `security-reviewer`) и поддерживается только в `run`.
+* Коды выхода: `0` — все задачи `done` или успешная нарезка `plan --approve` (а также идемпотентный `ReadyToRun` без `--feedback`/`--prompt`); `1` — есть `blocked`/недостижимые задачи, незавершённый прогон или `plan` в состоянии `Blocked`; `2` — ошибка аргументов, конфигурации, workspace, отсутствующая постановка, ошибка валидации feedback или флаги, несовместимые с состоянием плана (включая остаточное промежуточное состояние); `3` — `plan` ожидает утверждения (`AwaitingFeedback`).
 
 ### Конфигурация
 
@@ -191,6 +193,10 @@ claude:
   allowed_tools: []
   permission_mode: acceptEdits
   structured_output: false
+plan:
+  model: opus
+  timeout_min: 30
+  max_iterations: 10
 env_allowlist:
   - PATH
   - HOME
@@ -199,7 +205,11 @@ env_allowlist:
 
 ### События
 
-Журнал `.ai-workspace/events.jsonl` — append-only поток событий с полями `schema_version`, `event_id`, `event`, `project_id`, `sprint_id`, `task_id`, `role`, `status`, `payload`, `timestamp`. Запись идёт под `flock`; при старте журнал проигрывается для восстановления счётчиков попыток и незавершённых шагов. Источник истины — YAML-шапки задач в `.ai-workspace/tasks/`.
+Журнал `.ai-workspace/events.jsonl` — append-only поток событий с полями `schema_version`, `event_id`, `event`, `project_id`, `sprint_id`, `task_id`, `role`, `status`, `payload`, `timestamp`. Запись идёт под `flock`; при старте журнал проигрывается для восстановления счётчиков попыток и незавершённых шагов. Источник истины — YAML-шапки задач в `.ai-workspace/tasks/`. Цикл планирования публикует в тот же журнал `statement.submitted`, `plan.ready`, `plan.feedback`, `plan.approved` и `tasks.sliced` с пустыми `task_id`/`role`/`status`; эти события не меняют прогресс задач, а `plan.Service` восстанавливает по ним состояние плана и `session_id`.
+
+### Планирование
+
+Пакет `orchestrator/internal/plan` реализует чистый FSM `New → Drafting → AwaitingFeedback → Slicing → ReadyToRun` с терминальным `Blocked`, гибридный `Feedback` и порты `TaskSource`, `EventLog`, `Agent` без файловых путей. Файловые адаптеры `store.FilePlanSource` и `planAgent` собираются в `cmd/ai-runner`; для подключения NATS JetStream или gRPC достаточно реализовать те же порты. `worker` переиспользует `session_id` через `--resume`, а при недоступности сессии делает одну повторную попытку без неё и фиксирует `resume_fallback: true` в payload события. Ошибочный feedback отклоняется с кодом `2`, план остаётся в `AwaitingFeedback`, plan-события не публикуются. Полный набор ответов требуется только при пустом `prompt` и `approved: false`: непустой `prompt` (prompt-only) разрешает пустой или частичный `answers`. Путь доставленного feedback пишется в payload `plan.feedback` необязательным `feedback_path`: старые журналы без него читаются, а адаптер материализует feedback при пустом пути идемпотентно по `feedback_id`. Восстановление из журнала сохраняет pending feedback для повторного черновика из `Drafting` и возобновляет нарезку из `Slicing`: `plan.approved` повторно публикуется только при его отсутствии (ровно один раз), `tasks.sliced` — ровно один раз, `max_iterations` восстановлением не растёт. Параметры цикла задаются секцией `plan` файла `.claude/ai-runner.yaml`.
 
 ### Git и слияние
 
@@ -208,8 +218,9 @@ env_allowlist:
 ### Ограничения MVP
 
 * Review одной задачи выполняется последовательно: `security-reviewer` → `reviewer`; параллелизм допускается только между разными задачами (см. [ADR 0001](docs/adr/0001-orchestrator-exec-step-serialization.md)).
-* Реализованы только локальные файловые адаптеры `FileTaskSource` и `JSONLFileSink`; сетевых адаптеров (NATS JetStream, gRPC) нет.
+* Реализованы только локальные файловые адаптеры `FileTaskSource`, `FilePlanSource` и `JSONLFileSink`; сетевых адаптеров (NATS JetStream, gRPC) нет.
 * `daemon` — polling-цикл без сетевого API, UI и распределённого запуска.
+* Ручной `plan --approve` только нарезает задачи и не запускает исполнение; автоматический handoff после `tasks.sliced` выполняет только `daemon` (см. [ADR 0003](docs/adr/0003-orchestrator-interactive-planning.md)).
 
 ---
 
@@ -244,6 +255,7 @@ env_allowlist:
   * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` (включая опциональный раздел «Затраченное время») и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/` (включая `reports/statements/`).
   * `/core-workflow:sprint-status [sprint-id]` — быстрая сводка прогресса спринта, блокеров, затраченного времени (колонка «Время» по `duration_min` / `intervals_count`, при наличии `by_agent` — с разбивкой по агентам) и следующего шага по YAML-шапкам задач без изменения файлов.
   * `/core-workflow:exec-step <sprint-id>/<NNNN> --role=<coder|tester|reviewer|security-reviewer>` — атомарный шаг для внешних детерминированных оркестраторов: ровно один субагент, обновление `active_agent`, проверка отчёта/вердикта и финализация статуса.
+  * `/core-workflow:plan-step <sprint-id>/<NNNN> [--approved] [--feedback=<path.json>]` — атомарный шаг цикла планирования для внешних оркестраторов: ровно один субагент `architect`, sidecar `<NNNN>-<slug>-plan.json` и маркер `PLAN_STEP_RESULT`; без `--approved` создаёт только план и вопросы, задачи не нарезаются.
 * **Файлы вердиктов:** `tester`, `reviewer` и `security` сохраняют отдельные отчёты с обязательным `verdict` (`PASS`/`FAIL` для `tester`; `APPROVED`/`CHANGES_REQUESTED`/`BLOCKED` для `reviewer` и `security`) по шаблону `templates/verdict.md`.
 * **Фоновые справочники (подключаются автоматически):** `workspace-paths`, `work-queue`, `task-reports`.
 * **Хуки безопасности:** блокировка зависающих интерактивных CLI-команд (`PreToolUse: Bash`) и пробелов в путях создаваемых файлов (`PreToolUse: Write|Edit`).

@@ -211,6 +211,9 @@ func (engine *Engine) reset(events []model.Event) {
 		if event.SprintID != engine.config.Sprint {
 			continue
 		}
+		if model.IsPlanEvent(event.Event) {
+			continue
+		}
 		if err := event.TaskID.Validate(); err != nil {
 			continue
 		}

@@ -286,6 +286,18 @@ func validateEvent(event model.Event) error {
 	if err := event.SprintID.Validate(); err != nil {
 		return fmt.Errorf("invalid sprint_id: %w", err)
 	}
+	if event.Payload == nil {
+		return errors.New("missing payload")
+	}
+	if event.Timestamp.IsZero() {
+		return errors.New("missing timestamp")
+	}
+	if model.IsPlanEvent(event.Event) {
+		if event.TaskID != "" || event.Role != "" || event.Status != "" {
+			return fmt.Errorf("plan event %s must not set task_id, role or status", event.Event)
+		}
+		return nil
+	}
 	if err := event.TaskID.Validate(); err != nil {
 		return fmt.Errorf("invalid task_id: %w", err)
 	}
@@ -294,12 +306,6 @@ func validateEvent(event model.Event) error {
 	}
 	if err := event.Status.Validate(); err != nil {
 		return fmt.Errorf("invalid status: %w", err)
-	}
-	if event.Payload == nil {
-		return errors.New("missing payload")
-	}
-	if event.Timestamp.IsZero() {
-		return errors.New("missing timestamp")
 	}
 	return nil
 }
@@ -317,6 +323,9 @@ func newReplayResult() ReplayResult {
 }
 
 func applyEvent(result *ReplayResult, event model.Event) {
+	if model.IsPlanEvent(event.Event) {
+		return
+	}
 	key := TaskKey{Sprint: event.SprintID, Task: event.TaskID}
 	progress := result.Tasks[key]
 	progress.TaskID = event.TaskID

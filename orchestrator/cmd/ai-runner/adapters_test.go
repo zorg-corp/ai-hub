@@ -11,6 +11,7 @@ import (
 
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/engine"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
+	"github.com/zorg-corp/ai-hub/orchestrator/internal/plan"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/store"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/worker"
 )
@@ -60,6 +61,73 @@ func TestFileTaskStateResetVerdictArchivesStaleVerdict(t *testing.T) {
 	}
 	if _, err := state.Verdict(t.Context(), "sprint-01", "0001", model.RoleTester); err == nil {
 		t.Fatal("verdict is still visible after reset")
+	}
+}
+
+func TestPlanAgentMaterializesFeedbackWithoutPath(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := t.TempDir()
+	argvPath := filepath.Join(t.TempDir(), "argv.txt")
+	executable := filepath.Join(dir, "claude")
+	script := "#!/bin/sh\n" +
+		"set -eu\n" +
+		"printf '%s\\n' \"$@\" > '" + argvPath + "'\n" +
+		"mkdir -p \"$AI_WORKSPACE_ROOT/.ai-workspace/reports/sprint-02/architect\"\n" +
+		"cat > \"$AI_WORKSPACE_ROOT/.ai-workspace/reports/sprint-02/architect/0001-draft-plan.json\" <<'JSON'\n" +
+		`{"status":"awaiting_approval","plan_path":".ai-workspace/reports/sprint-02/architect/0001-draft-plan.md","session_id":"session-materialize-1","iteration":1,"questions":[{"id":"q1","text":"Pick one","options":["a","b"]}]}` + "\n" +
+		"JSON\n" +
+		"printf '%s\\n' '{\"session_id\":\"session-materialize-1\",\"result\":\"PLAN_STEP_RESULT {\\\"sprint\\\":\\\"sprint-02\\\",\\\"statement\\\":\\\"0001\\\",\\\"status\\\":\\\"awaiting_approval\\\"}\"}'\n"
+	if err := os.WriteFile(executable, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake claude: %v", err)
+	}
+	source, err := store.NewFilePlanSource(root)
+	if err != nil {
+		t.Fatalf("create plan source: %v", err)
+	}
+	agent := planAgent{
+		runner: worker.ClaudeRunner{
+			Executable:    executable,
+			EnvAllowlist:  []string{"PATH"},
+			WorkspaceRoot: root,
+			PlanTimeout:   time.Minute,
+			KillGrace:     time.Second,
+		},
+		source:        source,
+		workspaceRoot: root,
+		dir:           dir,
+	}
+	feedback := &plan.Feedback{
+		ID:        "fb-materialized-1",
+		Sprint:    "sprint-02",
+		Statement: "0001",
+		Answers:   map[string]string{"q1": "a"},
+	}
+	result, err := agent.Run(t.Context(), plan.AgentRequest{
+		Sprint:    "sprint-02",
+		Statement: "0001",
+		Feedback:  feedback,
+	})
+	if err != nil {
+		t.Fatalf("run plan agent: %v", err)
+	}
+	if result.Status != model.PlanStatusAwaitingApproval {
+		t.Fatalf("status = %s, want %s", result.Status, model.PlanStatusAwaitingApproval)
+	}
+	feedbackPath := filepath.Join(root, ".ai-workspace", "plan", "sprint-02", "0001", "feedback-0001.json")
+	data, err := os.ReadFile(feedbackPath)
+	if err != nil {
+		t.Fatalf("read materialized feedback: %v", err)
+	}
+	if !strings.Contains(string(data), `"feedback_id": "fb-materialized-1"`) {
+		t.Fatalf("materialized feedback does not preserve id:\n%s", data)
+	}
+	argv, err := os.ReadFile(argvPath)
+	if err != nil {
+		t.Fatalf("read fake claude argv: %v", err)
+	}
+	if !strings.Contains(string(argv), "--feedback="+feedbackPath) {
+		t.Fatalf("agent argv does not contain --feedback=%s:\n%s", feedbackPath, argv)
 	}
 }
 

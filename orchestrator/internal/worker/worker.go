@@ -6,18 +6,32 @@ import (
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
 )
 
+type Mode string
+
+const (
+	ModeExec Mode = "exec"
+	ModePlan Mode = "plan"
+)
+
 type Request struct {
-	Sprint model.SprintID
-	Task   model.TaskID
-	Role   model.Role
-	Dir    string
+	Sprint    model.SprintID
+	Task      model.TaskID
+	Statement model.TaskID
+	Role      model.Role
+	Mode      Mode
+	SessionID string
+	Approved  bool
+	Feedback  string
+	Dir       string
 }
 
 type Result struct {
-	Step     model.StepResult
-	ExitCode int
-	Stdout   []byte
-	Stderr   []byte
+	Step      model.StepResult
+	Plan      model.PlanStepResult
+	SessionID string
+	ExitCode  int
+	Stdout    []byte
+	Stderr    []byte
 }
 
 type AgentRunner interface {

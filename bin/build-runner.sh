@@ -17,6 +17,19 @@ fail_usage() {
   exit 2
 }
 
+directory_in_path() {
+  local target entry resolved
+  target=$(cd -- "$1" && pwd -P) || return 1
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    [ -d "$entry" ] || continue
+    if resolved=$(cd -- "$entry" && pwd -P 2>/dev/null) && [ "$resolved" = "$target" ]; then
+      return 0
+    fi
+  done < <(printf '%s\n' "${PATH:-}" | tr ':' '\n')
+  return 1
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --output)
@@ -76,3 +89,7 @@ output="${output_dir}/$(basename -- "$output")"
 
 chmod 0755 -- "$output"
 printf '%s\n' "$output"
+
+if ! directory_in_path "$output_dir"; then
+  printf 'Подсказка: добавьте %s в PATH для вызова ai-runner без полного пути\n' "$output_dir" >&2
+fi

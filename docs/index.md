@@ -10,7 +10,7 @@
 Модули в `ai-hub` не выделены: приложение единое, `target_apps` в задачах остаётся `[]`.
 
 ## Контракты и схемы данных
-* CLI, конфигурация и события оркестратора: раздел [«Оркестратор `ai-runner`» в README](../README.md#оркестратор-ai-runner-go) и пакеты `orchestrator/cmd/ai-runner`, `orchestrator/internal/config`, `orchestrator/internal/store`.
+* CLI, конфигурация и события оркестратора: раздел [«Оркестратор `ai-runner`» в README](../README.md#оркестратор-ai-runner-go) и пакеты `orchestrator/cmd/ai-runner`, `orchestrator/internal/config`, `orchestrator/internal/store`, `orchestrator/internal/plan`.
 * Схемы баз данных и миграции: не применимо (файловые артефакты и JSONL-журнал событий).
 
 ## Оркестратор `ai-runner`
@@ -22,4 +22,5 @@
 ## Архитектурные решения (ADR) и аудиты
 * [0001 — Сериализация шагов `exec-step` и последовательный порядок review-этапов](adr/0001-orchestrator-exec-step-serialization.md) — один шаг на задачу, параллелизм только между задачами, `security-reviewer` → `reviewer`.
 * [0002 — Локальные коммиты и слияние в Merge Queue без `git push`](adr/0002-orchestrator-merge-authority.md) — локальные коммиты в `feat/...` и `merge --ff-only` в `sprint/...`, `push` и `reset --hard` запрещены.
+* [0003 — Интерактивный цикл планирования и нарезки задач](adr/0003-orchestrator-interactive-planning.md) — FSM планирования, `PLAN_STEP_RESULT` и обязательный sidecar, `--resume` с `resume_fallback`, гибридный `Feedback` (prompt-only), `feedback_path`, восстановление `Drafting`/`Slicing` с однократной публикацией `plan.approved`, идемпотентная нарезка по sidecar и `statement_path`, события в общем журнале, коды выхода `0/1/2/3`.
 * `docs/audits/` — отчеты архитектурных и security-аудитов.

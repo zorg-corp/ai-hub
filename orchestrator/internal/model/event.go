@@ -2,6 +2,27 @@ package model
 
 import "time"
 
+const (
+	PlanEventStatementSubmitted = "statement.submitted"
+	PlanEventPlanReady          = "plan.ready"
+	PlanEventPlanFeedback       = "plan.feedback"
+	PlanEventPlanApproved       = "plan.approved"
+	PlanEventTasksSliced        = "tasks.sliced"
+)
+
+func IsPlanEvent(name string) bool {
+	switch name {
+	case PlanEventStatementSubmitted,
+		PlanEventPlanReady,
+		PlanEventPlanFeedback,
+		PlanEventPlanApproved,
+		PlanEventTasksSliced:
+		return true
+	default:
+		return false
+	}
+}
+
 type Event struct {
 	SchemaVersion int            `json:"schema_version" yaml:"schema_version"`
 	EventID       string         `json:"event_id" yaml:"event_id"`

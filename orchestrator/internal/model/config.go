@@ -12,7 +12,14 @@ type Config struct {
 	Checks           [][]string
 	Git              GitConfig
 	Claude           ClaudeConfig
+	Plan             PlanConfig
 	EnvAllowlist     []string
+}
+
+type PlanConfig struct {
+	Model         string
+	TimeoutMin    int
+	MaxIterations int
 }
 
 type GitConfig struct {

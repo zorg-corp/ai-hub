@@ -13,6 +13,7 @@ import (
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/config"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/engine"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
+	"github.com/zorg-corp/ai-hub/orchestrator/internal/plan"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/store"
 )
 
@@ -104,22 +105,39 @@ func daemonCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fmt.Fprintf(stderr, "ai-runner daemon: %v\n", err)
 		return exitUsage
 	}
+	planner, err := buildPlanService(cfg, workspaceRoot, repoRoot)
+	if err != nil {
+		fmt.Fprintf(stderr, "ai-runner daemon: %v\n", err)
+		return exitUsage
+	}
+	taskSource, err := store.NewFileTaskSource(workspaceRoot)
+	if err != nil {
+		fmt.Fprintf(stderr, "ai-runner daemon: %v\n", err)
+		return exitUsage
+	}
 	fmt.Fprintf(stdout, "ai-runner daemon: sprint=%s interval=%s workspace=%s project_id=%s\n", options.Sprint, options.Interval, workspaceRoot, cfg.ProjectID)
-	return runDaemon(ctx, runner, options.Interval, stdout, stderr)
+	return runDaemon(ctx, runner, planner, taskSource, options.Sprint, options.Interval, stdout, stderr)
 }
 
-func runDaemon(ctx context.Context, runner *engine.Engine, interval time.Duration, stdout, stderr io.Writer) int {
+func runDaemon(ctx context.Context, runner *engine.Engine, planner *plan.Service, source *store.FileTaskSource, sprint model.SprintID, interval time.Duration, stdout, stderr io.Writer) int {
 	for {
 		if ctx.Err() != nil {
 			return exitOK
 		}
-		result, runErr := runner.Run(ctx)
-		if ctx.Err() != nil {
-			return exitOK
+		planningReady := processPlanTick(ctx, planner, sprint, stdout, stderr)
+		tasksReady, sourceErr := hasTasks(ctx, source, sprint)
+		if sourceErr != nil && ctx.Err() == nil {
+			fmt.Fprintf(stderr, "ai-runner daemon: %v\n", sourceErr)
 		}
-		writeResult(stdout, result)
-		if runErr != nil {
-			fmt.Fprintf(stderr, "ai-runner daemon: %v\n", runErr)
+		if planningReady || tasksReady {
+			result, runErr := runner.Run(ctx)
+			if ctx.Err() != nil {
+				return exitOK
+			}
+			writeResult(stdout, result)
+			if runErr != nil {
+				fmt.Fprintf(stderr, "ai-runner daemon: %v\n", runErr)
+			}
 		}
 		timer := time.NewTimer(interval)
 		select {
@@ -129,6 +147,35 @@ func runDaemon(ctx context.Context, runner *engine.Engine, interval time.Duratio
 		case <-timer.C:
 		}
 	}
+}
+
+func processPlanTick(ctx context.Context, planner *plan.Service, sprint model.SprintID, stdout, stderr io.Writer) bool {
+	if planner == nil {
+		return false
+	}
+	ready := false
+	outcomes, err := planner.Process(ctx, sprint)
+	for _, outcome := range outcomes {
+		writePlanOutcome(stdout, outcome)
+		if outcome.State == plan.StateReadyToRun {
+			ready = true
+		}
+	}
+	if err != nil && ctx.Err() == nil {
+		fmt.Fprintf(stderr, "ai-runner daemon: plan: %v\n", err)
+	}
+	return ready
+}
+
+func hasTasks(ctx context.Context, source *store.FileTaskSource, sprint model.SprintID) (bool, error) {
+	if source == nil {
+		return false, nil
+	}
+	tasks, err := source.Tasks(ctx, sprint)
+	if err != nil {
+		return false, err
+	}
+	return len(tasks) > 0, nil
 }
 
 func dryRun(ctx context.Context, cfg model.Config, workspaceRoot string, sprint model.SprintID, stdout, stderr io.Writer) int {

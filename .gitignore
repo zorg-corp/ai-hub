@@ -3,6 +3,7 @@ tmp/
 
 # Временные diff-файлы
 *.diff
+*_diff
 
 # Рабочее пространство агентов и изолированные worktree
 .ai-workspace/
@@ -14,3 +15,7 @@ tmp/
 # Python-байткод
 __pycache__/
 *.py[cod]
+
+# Скомпилированный бинарник Go-оркестратора
+/ai-runner
+/orchestrator/ai-runner

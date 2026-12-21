@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/engine"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/merge"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
+	"github.com/zorg-corp/ai-hub/orchestrator/internal/plan"
 	sbx "github.com/zorg-corp/ai-hub/orchestrator/internal/sandbox"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/store"
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/worker"
@@ -238,6 +240,175 @@ func buildEngine(cfg model.Config, workspaceRoot string, repoRoot string, sprint
 		},
 		Merger: mergeQueue{queue: merger},
 	})
+}
+
+type planEventLog struct {
+	sink *store.JSONLFileSink
+}
+
+func (log planEventLog) Emit(ctx context.Context, event model.Event) error {
+	return log.sink.Emit(ctx, event)
+}
+
+func (log planEventLog) Replay(ctx context.Context) ([]model.Event, error) {
+	replayed, err := log.sink.Replay(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return replayed.Events, nil
+}
+
+type planAgent struct {
+	runner        worker.ClaudeRunner
+	source        *store.FilePlanSource
+	workspaceRoot string
+	dir           string
+}
+
+func (agent planAgent) Run(ctx context.Context, request plan.AgentRequest) (plan.AgentResult, error) {
+	if request.Feedback != nil && strings.TrimSpace(request.FeedbackPath) == "" {
+		feedback := *request.Feedback
+		if feedback.Sprint == "" {
+			feedback.Sprint = request.Sprint
+		}
+		if feedback.Statement == "" {
+			feedback.Statement = request.Statement
+		}
+		path, err := agent.source.WriteFeedback(ctx, feedback)
+		if err != nil {
+			return plan.AgentResult{}, err
+		}
+		request.FeedbackPath = path
+	}
+	feedback := strings.TrimSpace(request.FeedbackPath)
+	if feedback != "" && !filepath.IsAbs(feedback) {
+		feedback = filepath.Join(agent.workspaceRoot, filepath.FromSlash(feedback))
+	}
+	result, runErr := agent.runner.Run(ctx, worker.Request{
+		Sprint:    request.Sprint,
+		Statement: request.Statement,
+		Mode:      worker.ModePlan,
+		SessionID: request.SessionID,
+		Approved:  request.Approved,
+		Feedback:  feedback,
+		Dir:       agent.dir,
+	})
+	if runErr != nil {
+		if request.SessionID != "" && isResumeFailure(result) {
+			return plan.AgentResult{}, fmt.Errorf("%w: %v", plan.ErrResumeUnavailable, runErr)
+		}
+		return plan.AgentResult{}, runErr
+	}
+	sidecar, err := agent.readSidecar(request.Sprint, request.Statement)
+	if err != nil {
+		return plan.AgentResult{}, err
+	}
+	if result.Plan.Status != "" && result.Plan.Status != sidecar.Status {
+		return plan.AgentResult{}, fmt.Errorf("plan sidecar status %s does not match marker %s", sidecar.Status, result.Plan.Status)
+	}
+	sessionID := result.SessionID
+	if sessionID == "" {
+		sessionID = sidecar.SessionID
+	}
+	reason := ""
+	if sidecar.Status == model.PlanStatusBlocked {
+		reason = sidecar.Summary
+	}
+	return plan.AgentResult{
+		Status:    sidecar.Status,
+		PlanPath:  sidecar.PlanPath,
+		SessionID: sessionID,
+		Questions: sidecar.Questions,
+		TaskIDs:   sidecar.TaskIDs,
+		Summary:   sidecar.Summary,
+		Reason:    reason,
+		ADRPath:   sidecar.ADRPath,
+	}, nil
+}
+
+func (agent planAgent) readSidecar(sprint model.SprintID, statement model.TaskID) (plan.Sidecar, error) {
+	pattern := filepath.Join(agent.workspaceRoot, ".ai-workspace", "reports", string(sprint), "architect", string(statement)+"-*-plan.json")
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return plan.Sidecar{}, fmt.Errorf("find plan sidecar: %w", err)
+	}
+	if len(matches) == 0 {
+		return plan.Sidecar{}, fmt.Errorf("%w: plan sidecar for %s/%s not found", plan.ErrInvalidAgentResult, sprint, statement)
+	}
+	if len(matches) > 1 {
+		return plan.Sidecar{}, fmt.Errorf("%w: multiple plan sidecars for %s/%s", plan.ErrInvalidAgentResult, sprint, statement)
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		return plan.Sidecar{}, fmt.Errorf("read plan sidecar: %w", err)
+	}
+	var sidecar plan.Sidecar
+	if err := json.Unmarshal(data, &sidecar); err != nil {
+		return plan.Sidecar{}, fmt.Errorf("%w: parse plan sidecar: %v", plan.ErrInvalidAgentResult, err)
+	}
+	if err := sidecar.Validate(); err != nil {
+		return plan.Sidecar{}, err
+	}
+	if strings.TrimSpace(sidecar.PlanPath) == "" {
+		markdown := strings.TrimSuffix(matches[0], ".json") + ".md"
+		if relative, err := filepath.Rel(agent.workspaceRoot, markdown); err == nil {
+			sidecar.PlanPath = filepath.ToSlash(relative)
+		} else {
+			sidecar.PlanPath = filepath.ToSlash(markdown)
+		}
+	} else {
+		sidecar.PlanPath = filepath.ToSlash(sidecar.PlanPath)
+	}
+	return sidecar, nil
+}
+
+func isResumeFailure(result worker.Result) bool {
+	output := strings.ToLower(string(result.Stdout) + "\n" + string(result.Stderr))
+	for _, marker := range []string{
+		"no conversation found",
+		"session not found",
+		"session expired",
+		"invalid session",
+		"unknown session",
+		"failed to resume",
+		"could not resume",
+		"unable to resume",
+	} {
+		if strings.Contains(output, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildPlanService(cfg model.Config, workspaceRoot string, repoRoot string) (*plan.Service, error) {
+	service, _, err := buildPlanDependencies(cfg, workspaceRoot, repoRoot)
+	return service, err
+}
+
+func buildPlanDependencies(cfg model.Config, workspaceRoot string, repoRoot string) (*plan.Service, *store.FilePlanSource, error) {
+	source, err := store.NewFilePlanSource(workspaceRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	projectID := strings.TrimSpace(cfg.ProjectID)
+	if projectID == "" {
+		projectID = filepath.Base(workspaceRoot)
+	}
+	sink, err := store.NewJSONLFileSink(workspaceRoot, projectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	service, err := plan.NewService(
+		source,
+		planEventLog{sink: sink},
+		planAgent{runner: worker.NewClaudeRunner(cfg, workspaceRoot), source: source, workspaceRoot: workspaceRoot, dir: repoRoot},
+		plan.ServiceConfig{MaxIterations: cfg.Plan.MaxIterations},
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	return service, source, nil
 }
 
 func mergeOutcome(outcome merge.Outcome) engine.MergeOutcome {

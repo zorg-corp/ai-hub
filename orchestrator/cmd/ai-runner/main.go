@@ -34,6 +34,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runCommand(ctx, args[1:], stdout, stderr)
 	case "daemon":
 		return daemonCommand(ctx, args[1:], stdout, stderr)
+	case "plan":
+		return planCommand(ctx, args[1:], stdout, stderr)
 	case "version":
 		if len(args) > 1 {
 			fmt.Fprintf(stderr, "ai-runner version: unexpected arguments: %v\n", args[1:])

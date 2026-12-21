@@ -23,6 +23,8 @@ user-invocable: false
 * **Рабочие отчеты (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/<role>/<NNNN>-<slug>.md` для `coder` и `architect`; для `tester`, `reviewer` и `security` используются файлы вердиктов ниже.
 * **Исходные постановки пользователя (в `.gitignore`, неизменяемые):** `.ai-workspace/reports/<sprint-id>/statements/<NNNN>-<slug>.md`
 * **Отчёт-план архитектора (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/architect/<NNNN>-<slug>-plan.md` (номер `<NNNN>` совпадает с номером исходной постановки)
+* **Plan-sidecar (в `.gitignore`, обязателен):** `.ai-workspace/reports/<sprint-id>/architect/<NNNN>-<slug>-plan.json` — машинное состояние плана рядом с Markdown-планом.
+* **Файлы обратной связи цикла планирования (в `.gitignore`):** `.ai-workspace/plan/<sprint-id>/<statement-id>/feedback-<NNNN>.json`
 * **Сводный отчет активного спринта (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/sprint-report.md`
 * **Архив завершенных спринтов (в `.gitignore`):** `.ai-workspace/archive/YYYY-MM_<sprint-id>/`
 * **Архитектурные аудиты (в Git):** `docs/audits/<role>/YYYY-MM-DD-<slug>.md`
@@ -41,6 +43,25 @@ user-invocable: false
 * Файлы в `statements/` **неизменяемы (immutable)**: при доработках отчёта-плана и нарезке задач они не редактируются; уточнения и изменения фиксируются только в отчётах и файлах задач.
 * Текст постановки сохраняется **дословно** (включая содержимое переданных `@`-файлов) без сокращений, перефразирования и нормализации форматирования.
 * В файлах задач текст постановки не дублируется — поле `statement_path` содержит прямую ссылку на файл в `statements/`.
+
+### Правило цикла планирования (`plan-step`)
+* **Назначение:** атомарный скилл `core-workflow:plan-step` выполняет ровно один шаг Human-in-the-Loop цикла планирования через субагента `architect`; без флага `--approved` создание файлов задач в `.ai-workspace/tasks/` строго запрещено.
+* **Владение постановкой:** файл `statements/<NNNN>-<slug>.md` создаёт внешний адаптер, UI или `create-task`; `plan-step` и `ai-runner plan` читают существующий файл, не принимают сырой текст постановки и никогда не перезаписывают её.
+* **Plan-sidecar:** `<NNNN>-<slug>-plan.json` рядом с Markdown-планом обязателен и содержит `status`, `plan_path`, `session_id`, `iteration`, `questions` (`{id, text, options[], allow_free_text}`), `summary`, `task_ids`. Sidecar — детерминированный машинный контракт вопросов и `session_id`; Markdown-план остаётся человекочитаемым документом, sidecar обновляется последним. Повреждённый или отсутствующий sidecar при нарезке переводит план в `blocked`, задачи не создаются. Sidecar со `status: sliced` и непустым `task_ids` — признак завершённой нарезки: повторный шаг возвращает эти `task_ids` без создания задач.
+* **Статусы плана:** в sidecar и маркере `PLAN_STEP_RESULT` используются `awaiting_approval` | `sliced` | `blocked`. Состояния конечного автомата оркестратора: `New` → `Drafting` → `AwaitingFeedback` → `Slicing` → `ReadyToRun`, терминальное `Blocked`; `Drafting` и `Slicing` — промежуточные состояния выполнения шага, `awaiting_approval` соответствует `AwaitingFeedback`, `sliced` — `ReadyToRun`, `blocked` — `Blocked`. Пустой `task_ids` при `sliced` считается ошибкой; повторный `statement.submitted` для уже обработанной постановки игнорируется.
+* **Файлы обратной связи:** `plan/<sprint-id>/<statement-id>/feedback-<NNNN>.json`, нумерация `<NNNN>` — следующий свободный номер с ведущими нулями; существующие файлы не перезаписываются. Формат: `{feedback_id, sprint, statement, answers, prompt, approved}`. `answers` — объект «строка → строка»; ключи переданных ответов обязаны совпадать с `id` вопросов, значение либо входит в `options`, либо при `allow_free_text: true` является непустым текстом. `answers` необязателен при непустом (после `TrimSpace`) `prompt`: допустимы отсутствующее поле, `null`, пустой объект и частичные ответы; полный набор ответов требуется только при пустом `prompt` и `approved: false`. `prompt` ограничен 64 КиБ без нулевых байтов; `approved: true` допустим без ответов и промпта; `feedback_id` уникален, повторная доставка того же `feedback_id` идемпотентна. Ошибочный файл отклоняется ошибкой валидации, план остаётся в `AwaitingFeedback` и принимает исправленный ответ без перезапуска цикла.
+* **События цикла планирования:** публикуются в общий append-only `.ai-workspace/events.jsonl`; для них поля `task_id`, `role`, `status` пусты, `schema_version` остаётся `1`.
+
+| Событие | Обязательный payload |
+| :--- | :--- |
+| `statement.submitted` | `statement`, `statement_path` |
+| `plan.ready` | `statement`, `plan_path`, `session_id`, `iteration`, `questions` |
+| `plan.feedback` | `statement`, `plan_path`, `session_id`, `iteration`, `feedback_id`, `answers`, `prompt`, `approved`; необязательный `feedback_path` — путь доставленного файла обратной связи |
+| `plan.approved` | `statement`, `plan_path`, `session_id`, `iteration`, `prompt` |
+| `tasks.sliced` | `statement`, `plan_path`, `session_id`, `task_ids`, `adr_path` (если ADR создавался) |
+
+* **Восстановление из журнала:** последний `plan.ready` без последующего `plan.feedback` → `AwaitingFeedback` (восстанавливаются `session_id`, `plan_path`, `questions`); `statement.submitted` без `plan.ready` → `Drafting` (повторный draft идемпотентен); сохранённый `plan.feedback` без последующего `plan.ready` → `Drafting` (в шаг черновика передаётся сохранённый feedback и его `feedback_path` без дублирования `plan.feedback`); `plan.feedback` с `approved: true` или `plan.approved` без `tasks.sliced` → `Slicing` (нарезка возобновляется; недостающий `plan.approved` публикуется ровно один раз, `tasks.sliced` — ровно один раз); `tasks.sliced` → `ReadyToRun` (повторная нарезка не запускается). Поле `feedback_path` необязательное: журналы без него читаются, а feedback материализуется адаптером идемпотентно по `feedback_id`. Восстановление не увеличивает `max_iterations`: счётчик растёт только при применении нового `feedback_id`.
+* **Идемпотентность и resume:** дедупликация `statement.submitted` и `plan.feedback` выполняется по журналу; повторная нарезка идемпотентна по `task_ids`: `plan-step` при sidecar `status: sliced` с непустым `task_ids` возвращает их без создания задач, иначе переиспользует задачи с текущим `statement_path` в `.ai-workspace/tasks/<sprint-id>/<role>/` и создаёт только недостающие, записывая sidecar с полным `task_ids` последним; при недоступности `--resume` оркестратор делает одну повторную попытку без возобновления сессии и фиксирует `resume_fallback: true` в payload события.
 
 ### Правило идентификаторов и автосоздания спринтов (`<sprint-id>`)
 * **Формат `<sprint-id>`:** `sprint-NN` — минимум две цифры с ведущим нулём (`sprint-01`, `sprint-02`, …, `sprint-10`); при росте номера разрядность не обрезается.

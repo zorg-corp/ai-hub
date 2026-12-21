@@ -69,6 +69,17 @@ type daemonOptions struct {
 	Workspace     string
 }
 
+type planOptions struct {
+	Sprint       model.SprintID
+	Statement    model.TaskID
+	FeedbackPath string
+	Prompt       string
+	PromptSet    bool
+	Approve      bool
+	ConfigPath   string
+	Workspace    string
+}
+
 func parseRunArgs(args []string) (runOptions, error) {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -146,6 +157,64 @@ func parseDaemonArgs(args []string) (daemonOptions, error) {
 		MaxWorkersSet: maxWorkersSet,
 		ConfigPath:    strings.TrimSpace(configPath),
 		Workspace:     strings.TrimSpace(workspace),
+	}, nil
+}
+
+func parsePlanArgs(args []string) (planOptions, error) {
+	flags := flag.NewFlagSet("plan", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var sprint string
+	var statement string
+	var feedbackPath string
+	var prompt string
+	var approve bool
+	var configPath string
+	var workspace string
+	flags.StringVar(&sprint, "sprint", "", "")
+	flags.StringVar(&statement, "statement", "", "")
+	flags.StringVar(&feedbackPath, "feedback", "", "")
+	flags.StringVar(&prompt, "prompt", "", "")
+	flags.BoolVar(&approve, "approve", false, "")
+	flags.StringVar(&configPath, "config", "", "")
+	flags.StringVar(&workspace, "workspace", "", "")
+	if err := flags.Parse(args); err != nil {
+		return planOptions{}, argumentError(err)
+	}
+	if flags.NArg() > 0 {
+		return planOptions{}, fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
+	}
+	sprintID, err := parseSprint(sprint)
+	if err != nil {
+		return planOptions{}, err
+	}
+	statementValue := strings.TrimSpace(statement)
+	if statementValue == "" {
+		return planOptions{}, errors.New("--statement is required")
+	}
+	statementID, err := model.ParseTaskID(statementValue)
+	if err != nil {
+		return planOptions{}, fmt.Errorf("--statement: %w", err)
+	}
+	feedback := strings.TrimSpace(feedbackPath)
+	if flagChanged(flags, "feedback") && feedback == "" {
+		return planOptions{}, errors.New("--feedback must not be empty")
+	}
+	promptSet := flagChanged(flags, "prompt")
+	if promptSet && strings.TrimSpace(prompt) == "" {
+		return planOptions{}, errors.New("--prompt must not be empty")
+	}
+	if feedback != "" && (promptSet || approve) {
+		return planOptions{}, errors.New("--feedback cannot be combined with --prompt or --approve")
+	}
+	return planOptions{
+		Sprint:       sprintID,
+		Statement:    statementID,
+		FeedbackPath: feedback,
+		Prompt:       prompt,
+		PromptSet:    promptSet,
+		Approve:      approve,
+		ConfigPath:   strings.TrimSpace(configPath),
+		Workspace:    strings.TrimSpace(workspace),
 	}, nil
 }
 

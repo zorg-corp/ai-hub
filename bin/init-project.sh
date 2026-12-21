@@ -500,3 +500,10 @@ fi
 render_settings
 
 echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE}, worktrees: ${WORKTREES})"
+
+if [[ "$WORKTREES" == "true" ]]; then
+  if ! command -v ai-runner >/dev/null 2>&1 && [[ ! -x "${HOME}/.local/bin/ai-runner" ]]; then
+    echo "Подсказка: флаг --worktrees рассчитан на детерминированный оркестратор ai-runner, но бинарник не найден в PATH и по пути ~/.local/bin/ai-runner."
+    echo "Соберите его: ./bin/build-runner.sh (см. orchestrator/README.md)."
+  fi
+fi

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zorg-corp/ai-hub/orchestrator/internal/model"
+	"github.com/zorg-corp/ai-hub/orchestrator/internal/plan"
 )
 
 func TestParseRunArgs(t *testing.T) {
@@ -212,6 +213,200 @@ func TestParseDaemonArgs(t *testing.T) {
 	}
 }
 
+func TestParsePlanArgs(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		args      []string
+		want      planOptions
+		wantError string
+	}{
+		{
+			name: "draft",
+			args: []string{"--sprint=sprint-01", "--statement=0001"},
+			want: planOptions{Sprint: "sprint-01", Statement: "0001"},
+		},
+		{
+			name: "feedback file",
+			args: []string{"--sprint=sprint-02", "--statement=0007", "--feedback=  /tmp/feedback.json  "},
+			want: planOptions{Sprint: "sprint-02", Statement: "0007", FeedbackPath: "/tmp/feedback.json"},
+		},
+		{
+			name: "prompt",
+			args: []string{"--sprint=sprint-01", "--statement=0001", "--prompt=use the ports"},
+			want: planOptions{Sprint: "sprint-01", Statement: "0001", Prompt: "use the ports", PromptSet: true},
+		},
+		{
+			name: "approve",
+			args: []string{"--sprint=sprint-01", "--statement=0001", "--approve"},
+			want: planOptions{Sprint: "sprint-01", Statement: "0001", Approve: true},
+		},
+		{
+			name: "approve with prompt",
+			args: []string{"--sprint=sprint-01", "--statement=0001", "--approve", "--prompt=finalize"},
+			want: planOptions{Sprint: "sprint-01", Statement: "0001", Approve: true, Prompt: "finalize", PromptSet: true},
+		},
+		{
+			name: "all flags",
+			args: []string{
+				"--sprint=sprint-02",
+				"--statement=0003",
+				"--feedback=feedback.json",
+				"--config=  /tmp/ai-runner.yaml  ",
+				"--workspace=  /tmp/workspace  ",
+			},
+			want: planOptions{
+				Sprint:       "sprint-02",
+				Statement:    "0003",
+				FeedbackPath: "feedback.json",
+				ConfigPath:   "/tmp/ai-runner.yaml",
+				Workspace:    "/tmp/workspace",
+			},
+		},
+		{
+			name:      "feedback with prompt",
+			args:      []string{"--sprint=sprint-01", "--statement=0001", "--feedback=f.json", "--prompt=hi"},
+			wantError: "cannot be combined",
+		},
+		{
+			name:      "feedback with approve",
+			args:      []string{"--sprint=sprint-01", "--statement=0001", "--feedback=f.json", "--approve"},
+			wantError: "cannot be combined",
+		},
+		{
+			name:      "empty feedback",
+			args:      []string{"--sprint=sprint-01", "--statement=0001", "--feedback="},
+			wantError: "--feedback must not be empty",
+		},
+		{
+			name:      "empty prompt",
+			args:      []string{"--sprint=sprint-01", "--statement=0001", "--prompt=   "},
+			wantError: "--prompt must not be empty",
+		},
+		{
+			name:      "missing sprint",
+			args:      []string{"--statement=0001"},
+			wantError: "--sprint is required",
+		},
+		{
+			name:      "invalid sprint",
+			args:      []string{"--sprint=sprint-1", "--statement=0001"},
+			wantError: "invalid sprint id",
+		},
+		{
+			name:      "missing statement",
+			args:      []string{"--sprint=sprint-01"},
+			wantError: "--statement is required",
+		},
+		{
+			name:      "invalid statement",
+			args:      []string{"--sprint=sprint-01", "--statement=abc"},
+			wantError: "invalid task id",
+		},
+		{
+			name:      "unknown flag",
+			args:      []string{"--sprint=sprint-01", "--statement=0001", "--bogus"},
+			wantError: "flag provided but not defined",
+		},
+		{
+			name:      "unexpected positional argument",
+			args:      []string{"--sprint=sprint-01", "--statement=0001", "extra"},
+			wantError: "unexpected arguments",
+		},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := parsePlanArgs(tc.args)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("error = %v, want substring %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("options = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlanOutcomeCode(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		outcome    plan.Outcome
+		wantCode   int
+		wantStderr []string
+	}{
+		{
+			name:     "awaiting feedback",
+			outcome:  plan.Outcome{State: plan.StateAwaitingFeedback},
+			wantCode: exitAwaitingApproval,
+		},
+		{
+			name:     "ready to run",
+			outcome:  plan.Outcome{State: plan.StateReadyToRun},
+			wantCode: exitOK,
+		},
+		{
+			name:       "blocked with reason",
+			outcome:    plan.Outcome{State: plan.StateBlocked, Reason: "feedback iterations limit exceeded"},
+			wantCode:   exitIncomplete,
+			wantStderr: []string{"ai-runner plan: blocked: feedback iterations limit exceeded"},
+		},
+		{
+			name:       "blocked without reason",
+			outcome:    plan.Outcome{State: plan.StateBlocked},
+			wantCode:   exitIncomplete,
+			wantStderr: []string{"ai-runner plan: blocked"},
+		},
+		{
+			name:       "drafting did not complete",
+			outcome:    plan.Outcome{State: plan.StateDrafting},
+			wantCode:   exitUsage,
+			wantStderr: []string{"step did not complete, plan state Drafting"},
+		},
+		{
+			name:       "slicing did not complete",
+			outcome:    plan.Outcome{State: plan.StateSlicing},
+			wantCode:   exitUsage,
+			wantStderr: []string{"step did not complete, plan state Slicing"},
+		},
+		{
+			name:       "new did not complete",
+			outcome:    plan.Outcome{State: plan.StateNew},
+			wantCode:   exitUsage,
+			wantStderr: []string{"step did not complete, plan state New"},
+		},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var stderr bytes.Buffer
+			if code := planOutcomeCode(&stderr, tc.outcome); code != tc.wantCode {
+				t.Fatalf("planOutcomeCode(%s) = %d, want %d", tc.outcome.State, code, tc.wantCode)
+			}
+			if len(tc.wantStderr) == 0 {
+				if stderr.Len() != 0 {
+					t.Fatalf("unexpected stderr:\n%s", stderr.String())
+				}
+				return
+			}
+			for _, want := range tc.wantStderr {
+				if !strings.Contains(stderr.String(), want) {
+					t.Fatalf("stderr does not contain %q:\n%s", want, stderr.String())
+				}
+			}
+		})
+	}
+}
+
 func TestPrintDaemonUsageListsConfigAndWorkspace(t *testing.T) {
 	t.Parallel()
 	var buffer bytes.Buffer
@@ -249,6 +444,14 @@ func TestRunExitCodes(t *testing.T) {
 		{name: "daemon missing sprint", args: []string{"daemon"}, want: exitUsage},
 		{name: "daemon invalid interval", args: []string{"daemon", "--sprint=sprint-01", "--interval=soon"}, want: exitUsage},
 		{name: "daemon unknown flag", args: []string{"daemon", "--sprint=sprint-01", "--bogus"}, want: exitUsage},
+		{name: "plan help", args: []string{"plan", "--help"}, want: exitOK},
+		{name: "plan missing sprint", args: []string{"plan", "--statement=0001"}, want: exitUsage},
+		{name: "plan missing statement", args: []string{"plan", "--sprint=sprint-01"}, want: exitUsage},
+		{name: "plan invalid statement", args: []string{"plan", "--sprint=sprint-01", "--statement=abc"}, want: exitUsage},
+		{name: "plan conflicting flags", args: []string{"plan", "--sprint=sprint-01", "--statement=0001", "--feedback=f.json", "--approve"}, want: exitUsage},
+		{name: "plan unknown flag", args: []string{"plan", "--sprint=sprint-01", "--statement=0001", "--bogus"}, want: exitUsage},
+		{name: "plan missing workspace", args: []string{"plan", "--sprint=sprint-01", "--statement=0001", "--workspace=" + missingWorkspace}, want: exitUsage},
+		{name: "plan missing statement file", args: []string{"plan", "--sprint=sprint-01", "--statement=0001", "--workspace=" + dryRunWorkspace}, want: exitUsage},
 	}
 	for _, tc := range cases {
 		tc := tc

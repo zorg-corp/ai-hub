@@ -30,7 +30,7 @@ paths:
    * Для относительных путей к скриптам и шаблонам внутри плагина используй `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}`.
    * Фоновые справочники помечать флагом `user-invocable: false`.
    * Команды, запускающие интерактивный Gate перед записью (`create-task`) или тяжёлую статистику (`sprint-stats`), помечать флагом `disable-model-invocation: true`. Оркестраторы (`run-task`, `run-sprint`, `archive-sprint`) оставляются доступными для вызова по фразе пользователя и вложенного делегирования.
-   * Атомарные скиллы для внешних оркестраторов (`exec-step`) выполняют ровно один шаг, помечаются `disable-model-invocation: true`, а вердикты `tester`/`reviewer`/`security` оформляются по `templates/verdict.md` с путями из `workspace-paths`.
+   * Атомарные скиллы для внешних оркестраторов (`exec-step`, `plan-step`) выполняют ровно один шаг, помечаются `disable-model-invocation: true`, а вердикты `tester`/`reviewer`/`security` оформляются по `templates/verdict.md` с путями из `workspace-paths`. `plan-step` выполняет один шаг цикла планирования (`PLAN_STEP_RESULT` и sidecar `<NNNN>-<slug>-plan.json`), не создаёт задачи без `--approved` и не ведёт интерактивный диалог.
 
 5. **Скрипты хуков (`hooks/*.sh`, `hooks/*.py`):**
    * Все исполняемые скрипты должны иметь права на запуск (`chmod +x`) и возвращать валидный JSON с `hookSpecificOutput`.
