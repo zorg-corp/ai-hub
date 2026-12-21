@@ -12,23 +12,7 @@ CLIENTS=""
 TIME_TRACKING="false"
 LOCAL_MODE="false"
 WITH_CONTEXT7="false"
-
-trim() {
-  local value="$1"
-  value="${value#"${value%%[![:space:]]*}"}"
-  value="${value%"${value##*[![:space:]]}"}"
-  printf '%s' "$value"
-}
-
-json_escape() {
-  local value="$1"
-  value="${value//\\/\\\\}"
-  value="${value//\"/\\\"}"
-  value="${value//$'\n'/\\n}"
-  value="${value//$'\r'/\\r}"
-  value="${value//$'\t'/\\t}"
-  printf '%s' "$value"
-}
+WORKTREES="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -92,8 +76,12 @@ while [[ $# -gt 0 ]]; do
       LOCAL_MODE="true"
       shift
       ;;
+    --worktrees)
+      WORKTREES="true"
+      shift
+      ;;
     -h|--help)
-      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--context7] [--local] [--ref=branch]"
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--context7] [--local] [--worktrees] [--ref=branch]"
       exit 0
       ;;
     -*)
@@ -109,19 +97,49 @@ done
 
 RAW_BASE_URL="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_REF}"
 
-SCRIPT_PATH="${BASH_SOURCE[0]:-}"
-HUB_ROOT=""
-if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH" ]]; then
-  CANDIDATE_ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
-  if [[ -d "${CANDIDATE_ROOT}/project-skeleton" ]]; then
-    HUB_ROOT="$CANDIDATE_ROOT"
+TMP_PATHS=()
+cleanup() {
+  local path
+  if [[ ${#TMP_PATHS[@]} -gt 0 ]]; then
+    for path in "${TMP_PATHS[@]}"; do
+      if [[ -n "$path" ]]; then
+        rm -rf -- "$path"
+      fi
+    done
   fi
+}
+trap cleanup EXIT
+
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+SCRIPT_DIR=""
+if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+fi
+
+HUB_ROOT=""
+if [[ -n "$SCRIPT_DIR" && -d "${SCRIPT_DIR}/../project-skeleton" ]]; then
+  HUB_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 fi
 
 if [[ "$LOCAL_MODE" == "true" && -z "$HUB_ROOT" ]]; then
   echo "Error: --local requires running init-project.sh from a local ai-hub clone." >&2
   exit 1
 fi
+
+LIB_DIR=""
+if [[ -n "$SCRIPT_DIR" && -d "${SCRIPT_DIR}/lib" ]]; then
+  LIB_DIR="${SCRIPT_DIR}/lib"
+else
+  LIB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ai-hub-lib.XXXXXX")"
+  TMP_PATHS+=("$LIB_DIR")
+  for lib in common gitignore hooks; do
+    curl -fsSL "${RAW_BASE_URL}/bin/lib/${lib}.sh" -o "${LIB_DIR}/${lib}.sh"
+  done
+fi
+
+source "${LIB_DIR}/common.sh"
+source "${LIB_DIR}/gitignore.sh"
+source "${LIB_DIR}/hooks.sh"
 
 if [[ -z "$TARGET_DIR" ]]; then
   TARGET_DIR="."
@@ -157,15 +175,6 @@ fetch_file() {
   fi
 }
 
-append_gitignore() {
-  local entry="$1"
-  local gitignore_file="${TARGET_DIR}/.gitignore"
-  touch "$gitignore_file"
-  if ! grep -qxF "$entry" "$gitignore_file"; then
-    echo "$entry" >> "$gitignore_file"
-  fi
-}
-
 SKELETON_FILES=(
   "AGENTS.md"
   "CLAUDE.md"
@@ -180,7 +189,7 @@ done
 
 SETTINGS_TEMPLATE="$(mktemp "${TMPDIR:-/tmp}/ai-hub-settings.XXXXXX")"
 cp "${TARGET_DIR}/.claude/settings.json" "$SETTINGS_TEMPLATE"
-trap 'rm -f "$SETTINGS_TEMPLATE"' EXIT
+TMP_PATHS+=("$SETTINGS_TEMPLATE")
 
 PLUGINS="core-workflow"
 STACK_LABELS=()
@@ -196,7 +205,7 @@ if [[ -n "$STACKS" ]]; then
         STACK_LABELS+=("PHP / Symfony")
         LINT_COMMANDS+=("\`vendor/bin/phpstan analyse\`")
         TEST_COMMANDS+=("\`php bin/phpunit\`")
-        append_gitignore "vendor/"
+        append_gitignore "${TARGET_DIR}/.gitignore" "vendor/"
         ;;
       go)
         PLUGINS="${PLUGINS},go-stack"
@@ -207,25 +216,25 @@ if [[ -n "$STACKS" ]]; then
           LINT_COMMANDS+=("\`go vet ./...\` (\`make lint\`)")
         fi
         TEST_COMMANDS+=("\`go test -race -v ./...\` (\`make test\`)")
-        append_gitignore "bin/"
-        append_gitignore "*.exe"
-        append_gitignore "coverage.out"
+        append_gitignore "${TARGET_DIR}/.gitignore" "bin/"
+        append_gitignore "${TARGET_DIR}/.gitignore" "*.exe"
+        append_gitignore "${TARGET_DIR}/.gitignore" "coverage.out"
         ;;
       frontend)
         PLUGINS="${PLUGINS},frontend-ts"
         STACK_LABELS+=("TypeScript / Frontend")
         LINT_COMMANDS+=("\`npm run lint\`")
         TEST_COMMANDS+=("\`npm test\`")
-        append_gitignore "node_modules/"
-        append_gitignore "dist/"
+        append_gitignore "${TARGET_DIR}/.gitignore" "node_modules/"
+        append_gitignore "${TARGET_DIR}/.gitignore" "dist/"
         ;;
       ml)
         PLUGINS="${PLUGINS},ml-engineering"
         STACK_LABELS+=("Python / ML Engineering")
         LINT_COMMANDS+=("\`ruff check .\`")
         TEST_COMMANDS+=("\`pytest\`")
-        append_gitignore ".venv/"
-        append_gitignore "__pycache__/"
+        append_gitignore "${TARGET_DIR}/.gitignore" ".venv/"
+        append_gitignore "${TARGET_DIR}/.gitignore" "__pycache__/"
         ;;
       "") ;;
       *) echo "Warning: unknown stack '$s'" >&2 ;;
@@ -436,20 +445,14 @@ done
 render_settings
 
 for entry in "${WORKSPACE_DIR}/" ".claude/settings.local.json" ".env" ".env.*" "!.env.example"; do
-  append_gitignore "$entry"
+  append_gitignore "${TARGET_DIR}/.gitignore" "$entry"
 done
 
-if [[ -d "${TARGET_DIR}/.git" ]]; then
-  HOOK_FILE="${TARGET_DIR}/.git/hooks/pre-commit"
-  cat <<'HOOK' > "$HOOK_FILE"
-#!/usr/bin/env bash
-if git diff --cached --name-only | grep -q ' '; then
-  echo "Error: staged file paths contain spaces." >&2
-  exit 1
+if [[ "$WORKTREES" == "true" ]]; then
+  append_gitignore "${TARGET_DIR}/.gitignore" ".worktrees/"
 fi
-HOOK
-  chmod +x "$HOOK_FILE"
-fi
+
+install_pre_commit_hook "$TARGET_DIR"
 
 # Update plugins
 if command -v claude >/dev/null 2>&1; then
@@ -496,4 +499,4 @@ fi
 # Restore extraKnownMarketplaces after claude plugin install (which resets it).
 render_settings
 
-echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE})"
+echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE}, worktrees: ${WORKTREES})"

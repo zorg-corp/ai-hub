@@ -29,4 +29,6 @@ skills:
    * **Криптография и токены:** Использование `math/rand` вместо `crypto/rand` для генерации токенов/солей, сравнение хешей без `crypto/subtle.ConstantTimeCompare`.
    * **Ресурсы и гонки:** Незакрытые `resp.Body.Close()`, `rows.Close()`, отсутствие таймаутов в `http.Client` / `http.Server`, потенциальные `data race` и утечки горутин.
 3. **Формат вердикта:**
-   * Сохрани отчет по шаблону `core-workflow:task-reports` в директорию отчетов или архитектурных аудитов (согласно справочнику путей) с классификацией находок (`CRITICAL`, `WARNING`, `INFO`).
+   * Верни в финальном ответе ровно один Markdown-документ: YAML frontmatter по шаблону вердикта из `core-workflow:task-reports` с обязательным `verdict: APPROVED | CHANGES_REQUESTED | BLOCKED` и тело отчёта с классификацией находок (`CRITICAL`, `WARNING`, `INFO`).
+   * Не оборачивай документ в code fence: оркестратор `exec-step` сохранит его в файл вердикта `security` по справочнику `core-workflow:workspace-paths`.
+   * В headless-режиме при критической неоднозначности или нехватке требований установи `verdict: BLOCKED`, зафиксируй причину и заверши шаг, не задавая вопросов.

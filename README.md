@@ -36,7 +36,9 @@
 ```text
 ai-hub/
 ├── bin/
-│   └── init-project.sh          # CLI-инициализатор: разворачивает конфиги, .gitignore и git-хуки
+│   ├── lib/                     # Переиспользуемые модули инициализации (common, gitignore, hooks)
+│   ├── init-project.sh          # CLI-инициализатор: конфиги, .gitignore, git-хуки, опционально .worktrees/
+│   └── init-worktree.sh         # Добавляет .worktrees/ в .gitignore существующего проекта
 ├── plugins/
 │   ├── core-workflow/           # Ядро: конвейер ролей, очереди задач, отчёты, ADR и хуки безопасности
 │   ├── go-stack/                # Профиль Go: идиомы, concurrency, микросервисы, security-reviewer
@@ -87,6 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 * `--time-tracking` Учёт времени
 * `--context7` MCP Context7 для получения актуальной документации библиотек
 * `--modules` Модули в проекте
+* `--worktrees` Добавить `.worktrees/` в `.gitignore` для изоляции `git worktree`
 
 ### Локальная инициализация:
 
@@ -98,10 +101,33 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 ### Что сделает `init-project.sh`:
 1. Развернет `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` и `.claude/rules/workspace-paths.md`, подставив название репозитория, команды сборки/проверки, список модулей и клиентские приложения.
 2. Сгенерирует навигационный индекс `docs/index.md` вместо пустых директорий.
-3. Пополнит `.gitignore` служебными путями Claude Code, переменными окружения (сохраняя `.env.example`) и артефактами выбранного стека (`bin/`, `vendor/`, `node_modules/` и др.).
+3. Пополнит `.gitignore` служебными путями Claude Code, переменными окружения (сохраняя `.env.example`) и артефактами выбранного стека (`bin/`, `vendor/`, `node_modules/` и др.); при `--worktrees` — дополнительно `.worktrees/`.
 4. Настроит `git pre-commit` хук, блокирующий имена файлов с пробелами.
 
+Для уже существующего проекта каталог `.worktrees/` в `.gitignore` добавляет отдельный скрипт:
+```bash
+./bin/init-worktree.sh ../my-service
+```
+
 Если флаги `--stack`, `--modules` и `--client` переданы при запуске, базовая конфигурация заполняется автоматически — вручную при необходимости дописываются только детали инфраструктуры и назначение модулей. После инициализации откройте проект через `claude` и подтвердите доверие папке (*Trust folder*).
+
+### Внешние детерминированные оркестраторы (`claude -p` + `git worktree`)
+
+`core-workflow` поддерживает атомарный шаг `/core-workflow:exec-step`, который запускает ровно одного субагента для одной задачи. Внешний оркестратор может строить детерминированный конвейер, вызывая шаги по одному:
+
+```bash
+export AI_WORKSPACE_ROOT=/path/to/main
+claude -p --add-dir "$AI_WORKSPACE_ROOT" \
+  "/core-workflow:exec-step sprint-01/0001 --role=coder"
+```
+
+Правила:
+* С кодом работаем в текущем `cwd`/worktree; задачи, отчёты, `statements/` и архив берутся из `$AI_WORKSPACE_ROOT/.ai-workspace/...`.
+* Один шаг — один субагент. Параллелить можно разные задачи, но не разные шаги одной задачи.
+* Результат шага фиксируется в YAML-шапке задачи и в отдельном файле вердикта (`tester`, `reviewer`, `security`); последняя строка вывода — `EXEC_STEP_RESULT {...}` для парсинга.
+* Для `security-reviewer` оркестратор сам сохраняет отчёт, так как агент не имеет прав записи.
+* В headless-режиме при критической неоднозначности агент переводит задачу в `blocked`, а не ждёт ответа.
+* Если project settings не загружены (свежий клон или `claude -p` без trust), используйте `claude --plugin-dir ./plugins` или `CLAUDE_CODE_PLUGIN_DIRS`; при необходимости — `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`.
 
 ---
 
@@ -135,12 +161,14 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
   * `/core-workflow:docs-sync [модуль]` — проверка и актуализация `docs/` при изменении контрактов или схемы БД.
   * `/core-workflow:archive-sprint [sprint-id]` — закрытие спринта, генерация `summary.md` (включая опциональный раздел «Затраченное время») и перенос в `.ai-workspace/archive/YYYY-MM_<sprint-id>/` (включая `reports/statements/`).
   * `/core-workflow:sprint-status [sprint-id]` — быстрая сводка прогресса спринта, блокеров, затраченного времени (колонка «Время» по `duration_min` / `intervals_count`, при наличии `by_agent` — с разбивкой по агентам) и следующего шага по YAML-шапкам задач без изменения файлов.
+  * `/core-workflow:exec-step <sprint-id>/<NNNN> --role=<coder|tester|reviewer|security-reviewer>` — атомарный шаг для внешних детерминированных оркестраторов: ровно один субагент, обновление `active_agent`, проверка отчёта/вердикта и финализация статуса.
+* **Файлы вердиктов:** `tester`, `reviewer` и `security` сохраняют отдельные отчёты с обязательным `verdict` (`PASS`/`FAIL` для `tester`; `APPROVED`/`CHANGES_REQUESTED`/`BLOCKED` для `reviewer` и `security`) по шаблону `templates/verdict.md`.
 * **Фоновые справочники (подключаются автоматически):** `workspace-paths`, `work-queue`, `task-reports`.
 * **Хуки безопасности:** блокировка зависающих интерактивных CLI-команд (`PreToolUse: Bash`) и пробелов в путях создаваемых файлов (`PreToolUse: Write|Edit`).
 
 ### 2. `time-tracking` (опционально)
-* **Хук `PostToolUse`:** автоматически записывает чистые рабочие интервалы (`work_intervals` с полем `agent`, `duration_min`, `intervals_count`, `by_agent`) в YAML-шапку файла задачи при смене статуса `in_progress` ↔ `review`/`blocked`/`done`. Поле `active_agent` задаёт текущего исполнителя; при его смене без выхода из `in_progress` хук закрывает предыдущий интервал и открывает новый (эстафета агентов).
-* **Команда `/time-tracking:sprint-stats [sprint-id]`:** выводит сводную таблицу затрат времени по агентам и задачам с разбивкой по агентам для активного или архивного спринта.
+* **Хук `PostToolUse`:** автоматически записывает чистые рабочие интервалы (`work_intervals` с полем `agent`, `duration_min`, `intervals_count`, `by_agent`) в YAML-шапку файла задачи при смене статуса `in_progress` ↔ `review`/`blocked`/`done`. Поле `active_agent` задаёт текущего исполнителя; при его смене без выхода из `in_progress` хук закрывает предыдущий интервал и открывает новый (эстафета агентов). Обновление шапки выполняется атомарно под `flock` (временный файл + `mv`), поэтому параллельные воркеры не теряют интервалы.
+* **Команда `/time-tracking:sprint-stats [sprint-id]`:** выводит сводную таблицу затрат времени по агентам и задачам с разбивкой по агентам для активного или архивного спринта; учитывает `AI_WORKSPACE_ROOT`.
 * **Интеграция с `core-workflow`:** при формировании `sprint-report.md` и архивного `summary.md` `architect` сначала использует аналитику `time-tracking` (если плагин доступен), а при его отсутствии рассчитывает сводку по полям `by_agent` / `duration_min` / `intervals_count` из YAML-шапок задач (для legacy-задач — по `role`). Без данных о времени раздел не создаётся, а `core-workflow` работает полностью автономно.
 * **Контракт исполнителя:** любой плагинный или локальный субагент (`.claude/agents/`, `.cursor/agents/`), работающий над задачей из `.ai-workspace/tasks/`, получает от оркестратора `status: in_progress` и `active_agent`; по завершении возвращает целевой статус и очищает `active_agent` (при возврате в `in_progress` — пустое значение, закрывающее интервал этапа). Агенты без прав записи (`security-reviewer` и подобные) файл задачи не меняют — `active_agent` выставляет и очищает оркестратор.
 
@@ -172,10 +200,17 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 
 ## Обслуживание и развитие `ai-hub`
 
-* **Синхронизация и валидация перед коммитом:**
+* **Валидация перед коммитом:**
   ```bash
   ./bin/sync-plugins.sh
   ```
-  Скрипт синхронизирует общие правила (`shared-rules/`), проверяет маркетплейс и все плагины через `claude plugin validate`, сверяет равенство версий в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`, а также проверяет права `+x` у скриптов хуков.
+  Скрипт проверяет маркетплейс и все плагины через `claude plugin validate`, сверяет равенство версий в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`, а также проверяет права `+x` у скриптов хуков. Синхронизацию `shared-rules/` скрипт не выполняет.
+* **Миграция старого рабочего пространства:** перенос артефактов из `.claude/workspace` в `.ai-workspace/` выполняет отдельный скрипт `bin/migrate-workspace.sh`.
 
-  Переносит активные задачи, отчёты и архив спринтов в `.ai-workspace/`, обновляя `.gitignore`, `.claude/settings.json` и `.claude/rules/workspace-paths.md`.
+### Dogfooding `ai-hub`
+* Локальные плагины из `./plugins/` подключаются через `.claude/settings.json` (`extraKnownMarketplaces` с `"path": "."` и `enabledPlugins`).
+* Запускайте `claude` из корня репозитория: относительный путь маркетплейса резолвится от `cwd`.
+* В `.claude/agents/` живут только мета-агенты маркетплейса (`plugin-reviewer`); плагинные роли (`architect`, `coder`, `tester`, `reviewer`, `security-reviewer`) не дублируются.
+* `.ai-workspace/` и `.worktrees/` исключены из Git.
+* Для `claude -p` в свежем клоне примите trust или используйте `--plugin-dir ./plugins` / `CLAUDE_CODE_PLUGIN_DIRS`; при необходимости — `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`.
+* Стандарты Go-оркестратора — `.claude/rules/orchestrator.md` (path-scoped правило для `orchestrator/**`).

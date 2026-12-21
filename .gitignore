@@ -3,3 +3,10 @@ tmp/
 
 # Временные diff-файлы
 *.diff
+
+# Рабочее пространство агентов и изолированные worktree
+.ai-workspace/
+.worktrees/
+
+# Локальные настройки Claude Code
+.claude/settings.local.json

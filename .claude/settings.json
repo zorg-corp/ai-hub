@@ -1,4 +1,18 @@
 {
+  "extraKnownMarketplaces": {
+    "ai-hub": {
+      "source": {
+        "source": "directory",
+        "path": "."
+      }
+    }
+  },
+  "enabledPlugins": {
+    "core-workflow@ai-hub": true,
+    "go-stack@ai-hub": true,
+    "time-tracking@ai-hub": true,
+    "context7@ai-hub": true
+  },
   "subagentModels": {
     "plugin-reviewer": "opus"
   },
@@ -14,7 +28,11 @@
       "Bash(git diff --cached)",
       "Bash(git --no-pager status -s)",
       "Bash(git --no-pager diff)",
-      "Bash(git --no-pager diff --cached)"
+      "Bash(git --no-pager diff --cached)",
+      "Read(.ai-workspace/**)",
+      "Write(.ai-workspace/**)",
+      "Edit(.ai-workspace/**)",
+      "mcp__plugin_context7_context7__*"
     ],
     "deny": [
       "Bash(git commit:*)",
@@ -22,20 +40,6 @@
       "Bash(rm -rf:*)",
       "Bash(git diff --output:*)",
       "Bash(git --no-pager diff --output:*)"
-    ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"./plugins/core-workflow/hooks/block-spaces-in-paths.sh\"",
-            "timeout": 5
-          }
-        ]
-      }
     ]
   }
 }
