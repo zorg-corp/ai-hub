@@ -1,7 +1,7 @@
 ---
 task_id: "<NNNN>"
 sprint: "<sprint-id>"
-role: "<coder | tester | reviewer>"
+role: "coder"
 status: "<success | changes_requested | blocked>"
 target_apps: []
 date: "YYYY-MM-DD"

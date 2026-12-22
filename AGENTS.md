@@ -16,6 +16,13 @@
    * Имена всех файлов и директорий в репозитории — строго в `kebab-case` (без пробелов).
 4. **Бампинг версий (SemVer) и валидация:**
    * При любом изменении файлов внутри `plugins/<plugin-name>/` обязательно синхронно увеличивай поле `version` в `plugins/<plugin-name>/.claude-plugin/plugin.json` и `plugins/<plugin-name>/.cursor-plugin/plugin.json`.
-   * Перед коммитом обязательно запускай `./bin/sync-plugins.sh` для синхронизации общих правил и проверки манифестов, версий и прав на хуки.
+   * Перед коммитом обязательно запускай `./bin/sync-plugins.sh` — скрипт валидирует маркетплейс и плагины: проверяет манифесты, равенство версий в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`, права `+x` у скриптов хуков. Копирование общих правил (`shared-rules/`) скрипт не выполняет.
 5. **Ручные Git-операции:**
    * Коммиты и пуши выполняет только разработчик вручную; агентам запрещено выполнять `git commit` и `git push`.
+   * Исключение — детерминированный оркестратор `ai-runner`: он вправе выполнять локальные `git commit` в собственных worktree задач и `git merge --ff-only` в локальную ветку спринта согласно ADR `docs/adr/0002-orchestrator-merge-authority.md`. `git push` из оркестратора по-прежнему запрещён.
+
+## Внешние оркестраторы и dogfooding
+* `ai-hub` использует собственные плагины из `./plugins/` через локальный marketplace в `.claude/settings.json`; плагинные роли не дублируются в `.claude/agents/` — там живут только мета-агенты маркетплейса.
+* Артефакты `.ai-workspace/` изолированы; при работе в `git worktree` корень задаётся через `AI_WORKSPACE_ROOT`, а исходный код правится в текущем worktree.
+* Атомарный шаг для внешних детерминированных оркестраторов — `/core-workflow:exec-step <sprint-id>/<NNNN> --role=<coder|tester|reviewer|security-reviewer>`: ровно один субагент, обновление `active_agent`, проверка вердикта.
+* Стандарты Go-кода оркестратора — в `.claude/rules/orchestrator.md` (path-scoped правило).

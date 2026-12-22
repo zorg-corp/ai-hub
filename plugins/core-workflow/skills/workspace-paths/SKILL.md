@@ -10,16 +10,32 @@ user-invocable: false
 
 Этот файл задает пути, перечисления и правила приоритета по умолчанию для всех агентов и скиллов плагина `core-workflow`.
 
+## 0. Корень рабочего пространства (`AI_WORKSPACE_ROOT`)
+* `WORKSPACE_ROOT` — значение переменной окружения `AI_WORKSPACE_ROOT`, если она задана и непуста; иначе текущая рабочая директория проекта (`cwd`).
+* Все относительные пути `.ai-workspace/...` в этом справочнике резолвятся от `WORKSPACE_ROOT`: при заданном `AI_WORKSPACE_ROOT` — `$AI_WORKSPACE_ROOT/.ai-workspace/...`, иначе — `.ai-workspace/...` в `cwd`.
+* Исходный код, `docs/`, git-операции и текущий `git worktree` остаются в `cwd`; `AI_WORKSPACE_ROOT` используется только для очередей задач, отчётов, `statements/` и архива.
+* Абсолютные пути в `statement_path`, `report_path` и других полях используются как есть.
+* `AI_WORKSPACE_ROOT` — явное runtime-переопределение корня и имеет приоритет над локальными значениями корня; остальные локальные переопределения путей сохраняются.
+* Для `claude -p`/worktree сессия должна иметь доступ к `AI_WORKSPACE_ROOT` (например, `--add-dir "$AI_WORKSPACE_ROOT"`).
+
 ## 1. Директории артефактов и документации
 * **Очереди задач (в `.gitignore`):** `.ai-workspace/tasks/<sprint-id>/<role>/<NNNN>-<slug>.md`
-* **Рабочие отчеты (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/<role>/<NNNN>-<slug>.md`
+* **Рабочие отчеты (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/<role>/<NNNN>-<slug>.md` для `coder` и `architect`; для `tester`, `reviewer` и `security` используются файлы вердиктов ниже.
 * **Исходные постановки пользователя (в `.gitignore`, неизменяемые):** `.ai-workspace/reports/<sprint-id>/statements/<NNNN>-<slug>.md`
 * **Отчёт-план архитектора (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/architect/<NNNN>-<slug>-plan.md` (номер `<NNNN>` совпадает с номером исходной постановки)
+* **Plan-sidecar (в `.gitignore`, обязателен):** `.ai-workspace/reports/<sprint-id>/architect/<NNNN>-<slug>-plan.json` — машинное состояние плана рядом с Markdown-планом.
+* **Файлы обратной связи цикла планирования (в `.gitignore`):** `.ai-workspace/plan/<sprint-id>/<statement-id>/feedback-<NNNN>.json`
 * **Сводный отчет активного спринта (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/sprint-report.md`
 * **Архив завершенных спринтов (в `.gitignore`):** `.ai-workspace/archive/YYYY-MM_<sprint-id>/`
 * **Архитектурные аудиты (в Git):** `docs/audits/<role>/YYYY-MM-DD-<slug>.md`
 * **Индекс документации (в Git):** `docs/index.md`
 * **Архитектурные решения (в Git):** `docs/adr/<NNNN>-<slug>.md` (минимум 4 знака с ведущими нулями)
+* **Файлы вердиктов (в `.gitignore`):**
+  * `tester`: `.ai-workspace/reports/<sprint-id>/tester/<NNNN>.md` — обязательный `verdict: PASS | FAIL`.
+  * `reviewer`: `.ai-workspace/reports/<sprint-id>/reviewer/<NNNN>.md` — обязательный `verdict: APPROVED | CHANGES_REQUESTED | BLOCKED`.
+  * `security`: `.ai-workspace/reports/<sprint-id>/security/<NNNN>.md` — обязательный `verdict: APPROVED | CHANGES_REQUESTED | BLOCKED`.
+* **Приоритет `report_path`:** если в файле задачи задан `report_path`, он используется как путь отчёта/вердикта для роли, совпадающей с `role` задачи; для остальных ролей используются стандартные пути вердиктов выше. Это сохраняет обратную совместимость с задачами старого формата.
+* **Отчёты `coder` и `architect`:** сохраняются по правилам выше (`<NNNN>-<slug>.md`) и обязательного поля `verdict` не имеют.
 
 ### Правило исходных постановок (`statements/`)
 * Каждая постановка сохраняется отдельным файлом с порядковым номером `<NNNN>`: в новом спринте — `0001`, при добавлении следующей постановки — `0002` и далее.
@@ -27,6 +43,25 @@ user-invocable: false
 * Файлы в `statements/` **неизменяемы (immutable)**: при доработках отчёта-плана и нарезке задач они не редактируются; уточнения и изменения фиксируются только в отчётах и файлах задач.
 * Текст постановки сохраняется **дословно** (включая содержимое переданных `@`-файлов) без сокращений, перефразирования и нормализации форматирования.
 * В файлах задач текст постановки не дублируется — поле `statement_path` содержит прямую ссылку на файл в `statements/`.
+
+### Правило цикла планирования (`plan-step`)
+* **Назначение:** атомарный скилл `core-workflow:plan-step` выполняет ровно один шаг Human-in-the-Loop цикла планирования через субагента `architect`; без флага `--approved` создание файлов задач в `.ai-workspace/tasks/` строго запрещено.
+* **Владение постановкой:** файл `statements/<NNNN>-<slug>.md` создаёт внешний адаптер, UI или `create-task`; `plan-step` и `ai-runner plan` читают существующий файл, не принимают сырой текст постановки и никогда не перезаписывают её.
+* **Plan-sidecar:** `<NNNN>-<slug>-plan.json` рядом с Markdown-планом обязателен и содержит `status`, `plan_path`, `session_id`, `iteration`, `questions` (`{id, text, options[], allow_free_text}`), `summary`, `task_ids`. Sidecar — детерминированный машинный контракт вопросов и `session_id`; Markdown-план остаётся человекочитаемым документом, sidecar обновляется последним. Повреждённый или отсутствующий sidecar при нарезке переводит план в `blocked`, задачи не создаются. Sidecar со `status: sliced` и непустым `task_ids` — признак завершённой нарезки: повторный шаг возвращает эти `task_ids` без создания задач.
+* **Статусы плана:** в sidecar и маркере `PLAN_STEP_RESULT` используются `awaiting_approval` | `sliced` | `blocked`. Состояния конечного автомата оркестратора: `New` → `Drafting` → `AwaitingFeedback` → `Slicing` → `ReadyToRun`, терминальное `Blocked`; `Drafting` и `Slicing` — промежуточные состояния выполнения шага, `awaiting_approval` соответствует `AwaitingFeedback`, `sliced` — `ReadyToRun`, `blocked` — `Blocked`. Пустой `task_ids` при `sliced` считается ошибкой; повторный `statement.submitted` для уже обработанной постановки игнорируется.
+* **Файлы обратной связи:** `plan/<sprint-id>/<statement-id>/feedback-<NNNN>.json`, нумерация `<NNNN>` — следующий свободный номер с ведущими нулями; существующие файлы не перезаписываются. Формат: `{feedback_id, sprint, statement, answers, prompt, approved}`. `answers` — объект «строка → строка»; ключи переданных ответов обязаны совпадать с `id` вопросов, значение либо входит в `options`, либо при `allow_free_text: true` является непустым текстом. `answers` необязателен при непустом (после `TrimSpace`) `prompt`: допустимы отсутствующее поле, `null`, пустой объект и частичные ответы; полный набор ответов требуется только при пустом `prompt` и `approved: false`. `prompt` ограничен 64 КиБ без нулевых байтов; `approved: true` допустим без ответов и промпта; `feedback_id` уникален, повторная доставка того же `feedback_id` идемпотентна. Ошибочный файл отклоняется ошибкой валидации, план остаётся в `AwaitingFeedback` и принимает исправленный ответ без перезапуска цикла.
+* **События цикла планирования:** публикуются в общий append-only `.ai-workspace/events.jsonl`; для них поля `task_id`, `role`, `status` пусты, `schema_version` остаётся `1`.
+
+| Событие | Обязательный payload |
+| :--- | :--- |
+| `statement.submitted` | `statement`, `statement_path` |
+| `plan.ready` | `statement`, `plan_path`, `session_id`, `iteration`, `questions` |
+| `plan.feedback` | `statement`, `plan_path`, `session_id`, `iteration`, `feedback_id`, `answers`, `prompt`, `approved`; необязательный `feedback_path` — путь доставленного файла обратной связи |
+| `plan.approved` | `statement`, `plan_path`, `session_id`, `iteration`, `prompt` |
+| `tasks.sliced` | `statement`, `plan_path`, `session_id`, `task_ids`, `adr_path` (если ADR создавался) |
+
+* **Восстановление из журнала:** последний `plan.ready` без последующего `plan.feedback` → `AwaitingFeedback` (восстанавливаются `session_id`, `plan_path`, `questions`); `statement.submitted` без `plan.ready` → `Drafting` (повторный draft идемпотентен); сохранённый `plan.feedback` без последующего `plan.ready` → `Drafting` (в шаг черновика передаётся сохранённый feedback и его `feedback_path` без дублирования `plan.feedback`); `plan.feedback` с `approved: true` или `plan.approved` без `tasks.sliced` → `Slicing` (нарезка возобновляется; недостающий `plan.approved` публикуется ровно один раз, `tasks.sliced` — ровно один раз); `tasks.sliced` → `ReadyToRun` (повторная нарезка не запускается). Поле `feedback_path` необязательное: журналы без него читаются, а feedback материализуется адаптером идемпотентно по `feedback_id`. Восстановление не увеличивает `max_iterations`: счётчик растёт только при применении нового `feedback_id`.
+* **Идемпотентность и resume:** дедупликация `statement.submitted` и `plan.feedback` выполняется по журналу; повторная нарезка идемпотентна по `task_ids`: `plan-step` при sidecar `status: sliced` с непустым `task_ids` возвращает их без создания задач, иначе переиспользует задачи с текущим `statement_path` в `.ai-workspace/tasks/<sprint-id>/<role>/` и создаёт только недостающие, записывая sidecar с полным `task_ids` последним; при недоступности `--resume` оркестратор делает одну повторную попытку без возобновления сессии и фиксирует `resume_fallback: true` в payload события.
 
 ### Правило идентификаторов и автосоздания спринтов (`<sprint-id>`)
 * **Формат `<sprint-id>`:** `sprint-NN` — минимум две цифры с ведущим нулём (`sprint-01`, `sprint-02`, …, `sprint-10`); при росте номера разрядность не обрезается.
@@ -54,9 +89,12 @@ user-invocable: false
 * `coder` — реализация функционала и исправление дефектов
 * `tester` — написание и прогон автотестов
 * `reviewer` — ревью изменений, проверка инвариантов и контрактов
+* `security-reviewer` — аудит безопасности; отчёт сохраняется в директорию `security/`, задача в очередь не ставится
 
 ## 4. Жизненный цикл статусов задач
 `pending` -> `in_progress` -> `review` -> `done` (или `blocked`)
+
+* **Headless/фоновый режим:** если агент запущен без интерактивного пользователя и сталкивается с критической неоднозначностью или нехваткой требований, он не ждёт ответа, а переводит задачу в `blocked` и фиксирует причину в отчёте или файле вердикта.
 
 ## 5. Статусы отчетов и замечаний
 * **Статусы отчетов по задачам:**
@@ -66,6 +104,10 @@ user-invocable: false
 * **Статусы некритических замечаний в `sprint-report.md`:**
   * `open` — замечание актуально и еще не закрыто
   * `resolved` — замечание закрыто в рамках задачи спринта (с указанием `<NNNN>`)
+* **Вердикты файлов отчётов (`verdict`):**
+  * `tester`: `PASS` (соответствует `success`) | `FAIL` (соответствует `changes_requested` или `blocked`).
+  * `reviewer` и `security`: `APPROVED` (соответствует `success`) | `CHANGES_REQUESTED` (соответствует `changes_requested`) | `BLOCKED` (соответствует `blocked`).
+  * Файл вердикта без валидного поля `verdict` считается отсутствующим; оркестратор переводит задачу в `blocked`.
 
 ## 6. Опциональные метрики времени и текущий исполнитель (`time-tracking`)
 * Поля `active_agent`, `work_intervals`, `duration_min`, `intervals_count`, `by_agent` в YAML-шапке задач **опциональны**. Метрики заполняет плагин `time-tracking` (хук смены статуса); `core-workflow` их не создает и не пересчитывает.
@@ -82,9 +124,11 @@ user-invocable: false
 ### Контракт исполнителя для субагентов
 * Любой субагент (плагинный или локальный из `.claude/agents/` / `.cursor/agents/`), получивший задачу из `.ai-workspace/tasks/`, перед началом работы убеждается, что `status: in_progress`, и выставляет `active_agent` равным своему идентификатору (например, `core-workflow:coder`, `security-reviewer`).
 * По завершении субагент возвращает целевой статус (`review`, `done` или `blocked`) и очищает `active_agent`, сохраняя остальные поля шапки без изменений. При возврате задачи в `in_progress` с замечаниями (этап ревью) выставляй `active_agent: ""`, не удаляя ключ: это сигнал хуку закрыть интервал текущего этапа.
-* Если у субагента нет прав записи (`disallowedTools: Write, Edit`, например `security-reviewer`), файл задачи он не меняет: `active_agent` выставляет и очищает оркестратор.
+* Если у субагента нет прав записи (`disallowedTools: Write, Edit`, например `security-reviewer`), файл задачи он не меняет: `active_agent` выставляет и очищает оркестратор. Оркестратор `exec-step` также сохраняет возвращённый агентом отчёт-вердикт.
+* `exec-step` — оркестратор атомарного шага: выставляет `status: in_progress` и `active_agent` перед вызовом ровно одного субагента, затем проверяет отчёт/вердикт, обновляет статус и очищает `active_agent`.
 
 ## 7. Правило разрешения переопределений и опциональной модульности
 1. В репозитории может присутствовать локальный файл `.claude/rules/workspace-paths.md`, содержащий нестандартные пути и (опционально, для многомодульных приложений) список активных модулей (`app_id`).
 2. Если в `AGENTS.md`, `CLAUDE.md` или `.claude/rules/workspace-paths.md` список модулей (`app_id`) не задан — приложение считается единым (немодульным), и поля `target_apps` в задачах/отчетах оставляются пустыми (`[]`).
 3. При любом расхождении значения из локальных файлов проекта имеют **безусловный приоритет** над значениями по умолчанию из этого справочника.
+4. Исключение — `AI_WORKSPACE_ROOT`: явное runtime-переопределение корня рабочего пространства имеет приоритет над локальными значениями корня (см. раздел 0).

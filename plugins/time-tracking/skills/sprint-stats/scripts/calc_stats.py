@@ -8,6 +8,10 @@ from datetime import datetime
 
 
 def resolve_workspace_root() -> str:
+    env_root = os.environ.get("AI_WORKSPACE_ROOT", "").strip()
+    if env_root:
+        return os.path.join(os.path.abspath(os.path.expanduser(env_root)), ".ai-workspace")
+
     script_dir = os.path.dirname(os.path.abspath(__file__))
     candidates = [
         ".claude/rules/workspace-paths.md",

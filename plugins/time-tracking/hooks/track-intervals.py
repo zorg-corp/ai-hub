@@ -3,7 +3,14 @@ import sys
 import json
 import os
 import re
+import stat
+import tempfile
 from datetime import datetime, timezone
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 
 def parse_frontmatter(text: str):
@@ -135,6 +142,50 @@ def strip_field(yaml_text: str, key: str) -> str:
     return "\n".join(result)
 
 
+def lock_task(file_path: str):
+    if fcntl is None:
+        return None
+    lock_path = f"{file_path}.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def unlock_task(fd) -> None:
+    if fd is None or fcntl is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def atomic_write(file_path: str, content: str) -> None:
+    directory = os.path.dirname(file_path) or "."
+    fd, tmp_path = tempfile.mkstemp(prefix=".track-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            mode = stat.S_IMODE(os.stat(file_path).st_mode)
+            os.chmod(tmp_path, mode)
+        except OSError:
+            pass
+        os.replace(tmp_path, file_path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def main():
     try:
         payload = json.load(sys.stdin)
@@ -149,76 +200,83 @@ def main():
     if "/tasks/" not in normalized or not normalized.endswith(".md"):
         return
 
-    with open(file_path, "r", encoding="utf-8") as f:
-        content = f.read()
+    lock_fd = None
+    try:
+        lock_fd = lock_task(file_path)
 
-    yaml_text, body = parse_frontmatter(content)
-    if yaml_text is None:
-        return
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
 
-    status = extract_field(yaml_text, "status")
-    if not status:
-        return
+        yaml_text, body = parse_frontmatter(content)
+        if yaml_text is None:
+            return
 
-    role = extract_field(yaml_text, "role")
-    active_agent = extract_field(yaml_text, "active_agent")
-    has_active_agent_key = re.search(r"^active_agent\s*:", yaml_text, re.MULTILINE) is not None
-    active_agent_idle = has_active_agent_key and not active_agent
-    fallback_agent = active_agent or role or "unknown"
+        status = extract_field(yaml_text, "status")
+        if not status:
+            return
 
-    intervals = parse_intervals(yaml_text)
-    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
-    changed = False
-    clear_active_agent = False
+        role = extract_field(yaml_text, "role")
+        active_agent = extract_field(yaml_text, "active_agent")
+        has_active_agent_key = re.search(r"^active_agent\s*:", yaml_text, re.MULTILINE) is not None
+        active_agent_idle = has_active_agent_key and not active_agent
+        fallback_agent = active_agent or role or "unknown"
 
-    if status == "in_progress":
-        if active_agent_idle:
-            if intervals and "end" not in intervals[-1] and intervals[-1].get("agent"):
+        intervals = parse_intervals(yaml_text)
+        now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+        changed = False
+        clear_active_agent = False
+
+        if status == "in_progress":
+            if active_agent_idle:
+                if intervals and "end" not in intervals[-1] and intervals[-1].get("agent"):
+                    intervals[-1]["end"] = now_iso
+                    changed = True
+            elif not intervals or "end" in intervals[-1]:
+                intervals.append({"start": now_iso, "agent": fallback_agent})
+                changed = True
+            else:
+                current_agent = intervals[-1].get("agent") or role or "unknown"
+                if active_agent and current_agent != active_agent:
+                    intervals[-1]["end"] = now_iso
+                    intervals.append({"start": now_iso, "agent": active_agent})
+                    changed = True
+        elif status in ("review", "blocked", "done"):
+            if intervals and "end" not in intervals[-1]:
                 intervals[-1]["end"] = now_iso
                 changed = True
-        elif not intervals or "end" in intervals[-1]:
-            intervals.append({"start": now_iso, "agent": fallback_agent})
-            changed = True
-        else:
-            current_agent = intervals[-1].get("agent") or role or "unknown"
-            if active_agent and current_agent != active_agent:
-                intervals[-1]["end"] = now_iso
-                intervals.append({"start": now_iso, "agent": active_agent})
+            if has_active_agent_key:
+                clear_active_agent = True
                 changed = True
-    elif status in ("review", "blocked", "done"):
-        if intervals and "end" not in intervals[-1]:
-            intervals[-1]["end"] = now_iso
-            changed = True
-        if has_active_agent_key:
-            clear_active_agent = True
-            changed = True
 
-    if not changed:
+        if not changed:
+            return
+
+        duration_min = calc_total_minutes(intervals)
+        intervals_count = len(intervals)
+        by_agent = calc_by_agent(intervals, role or "unknown")
+        intervals_block = format_intervals_yaml(intervals)
+        by_agent_block = format_by_agent_yaml(by_agent)
+
+        cleaned_yaml = yaml_text
+        for key in ("work_intervals", "duration_min", "intervals_count", "by_agent"):
+            cleaned_yaml = strip_field(cleaned_yaml, key)
+        if clear_active_agent:
+            cleaned_yaml = strip_field(cleaned_yaml, "active_agent")
+        cleaned_yaml = cleaned_yaml.strip()
+
+        new_yaml = (
+            f"{cleaned_yaml}\n"
+            f"{intervals_block}\n"
+            f"duration_min: {duration_min}\n"
+            f"intervals_count: {intervals_count}\n"
+            f"{by_agent_block}"
+        )
+
+        atomic_write(file_path, f"---\n{new_yaml}\n---\n{body}")
+    except Exception:
         return
-
-    duration_min = calc_total_minutes(intervals)
-    intervals_count = len(intervals)
-    by_agent = calc_by_agent(intervals, role or "unknown")
-    intervals_block = format_intervals_yaml(intervals)
-    by_agent_block = format_by_agent_yaml(by_agent)
-
-    cleaned_yaml = yaml_text
-    for key in ("work_intervals", "duration_min", "intervals_count", "by_agent"):
-        cleaned_yaml = strip_field(cleaned_yaml, key)
-    if clear_active_agent:
-        cleaned_yaml = strip_field(cleaned_yaml, "active_agent")
-    cleaned_yaml = cleaned_yaml.strip()
-
-    new_yaml = (
-        f"{cleaned_yaml}\n"
-        f"{intervals_block}\n"
-        f"duration_min: {duration_min}\n"
-        f"intervals_count: {intervals_count}\n"
-        f"{by_agent_block}"
-    )
-
-    with open(file_path, "w", encoding="utf-8") as f:
-        f.write(f"---\n{new_yaml}\n---\n{body}")
+    finally:
+        unlock_task(lock_fd)
 
 
 if __name__ == "__main__":
