@@ -361,6 +361,7 @@ env_allowlist:
   ```
   Скрипт проверяет маркетплейс и все плагины через `claude plugin validate`, сверяет равенство версий в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`, а также проверяет права `+x` у скриптов хуков. Синхронизацию `shared-rules/` скрипт не выполняет.
 * **Миграция старого рабочего пространства:** перенос артефактов из `.claude/workspace` в `.ai-workspace/` выполняет отдельный скрипт `bin/migrate-workspace.sh`. После переноса он идемпотентно очищает легаси-локи (`*.md.lock` в `tasks/` и `time-tracking/state.json.lock`), удаляя файл только при успешном неблокирующем захвате `flock`; удерживаемые файлы пропускаются с предупреждением.
+* **Флаг `--memory`:** `bin/migrate-workspace.sh --memory` идемпотентно приводит `.gitignore` к блоку правил версионирования графа знаний (`/.ai-workspace/*`, `!/.ai-workspace/memory/`, `/.ai-workspace/memory/*`, `!/.ai-workspace/memory/knowledge-graph.jsonl`), создаёт каталог `.ai-workspace/memory/` и пустой `knowledge-graph.jsonl`, если файла ещё нет. Существующий граф не перезаписывается; повторный запуск безопасен.
 
 ### Dogfooding `ai-hub`
 * Локальные плагины из `./plugins/` подключаются через `.claude/settings.json` (`extraKnownMarketplaces` с `"path": "."` и `enabledPlugins`).

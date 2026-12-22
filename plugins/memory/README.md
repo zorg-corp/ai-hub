@@ -8,6 +8,7 @@
 
 ## Предусловия
 - Node.js 24+ с доступным `npx` (проверка: `node --version && npx --version`). Пакет `@modelcontextprotocol/server-memory` 2.2.4 объявляет `engines.node: ">=24"`; версия не закреплена (`npx -y` скачивает latest), поэтому актуальное требование проверяйте в `package.json` установленного пакета.
+- Версия проверена на момент 2026-12-22: latest `@modelcontextprotocol/server-memory` 2.2.4, `engines.node: ">=24"`.
 - Сетевой доступ при первом запуске: `npx` скачивает пакет `@modelcontextprotocol/server-memory`.
 - Существующий каталог `.ai-workspace/memory/` в корне рабочего пространства: сервер создаёт файл графа, но не создаёт каталоги выше него.
 
@@ -16,7 +17,7 @@
 MEMORY_FILE_PATH = ${AI_WORKSPACE_ROOT:-${CLAUDE_PROJECT_DIR}}/.ai-workspace/memory/knowledge-graph.jsonl
 ```
 
-Фактически проверенное поведение (Claude Code 2.1.330, запуск плагина через `--plugin-dir`):
+Фактически проверенное поведение на момент 2026-12-22 (Claude Code 2.1.330, запуск плагина через `--plugin-dir`):
 - В `env` плагинного `.mcp.json` поддерживается вложенная подстановка: `${AI_WORKSPACE_ROOT:-${CLAUDE_PROJECT_DIR}}` раскрывается рекурсивно.
 - `CLAUDE_PROJECT_DIR` — абсолютный корень проекта; переменная экспортируется в процесс MCP-сервера.
 - При заданном `AI_WORKSPACE_ROOT` используется он, при незаданном — `${CLAUDE_PROJECT_DIR}`. В обоих случаях `MEMORY_FILE_PATH` абсолютный.

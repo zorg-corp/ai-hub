@@ -168,7 +168,7 @@ func TestProjectSkeletonDocsDescribeGraphAnalyticsAndRoleIsolation(t *testing.T)
 	for _, path := range []string{"project-skeleton/AGENTS.md", "project-skeleton/CLAUDE.md"} {
 		content := readDocFile(t, filepath.Join(root, path))
 		lower := strings.ToLower(content)
-		for _, keyword := range []string{".ai-workspace/memory/knowledge-graph.jsonl", "/analyst:", "read-only db mcp"} {
+		for _, keyword := range []string{"workspace-paths.md", "граф знаний", "/analyst:", "read-only db mcp"} {
 			if !strings.Contains(lower, strings.ToLower(keyword)) {
 				t.Errorf("%s does not document %q", path, keyword)
 			}

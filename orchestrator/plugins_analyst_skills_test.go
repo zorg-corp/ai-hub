@@ -94,9 +94,10 @@ func TestAnalystImpactAnalysisDefaultsToSessionArtifact(t *testing.T) {
 	assertAnalystSkillContains(t, "impact-analysis", body, []string{
 		"analyst:analyst",
 		"impact.md",
-		"drafts/<nnnn>-<slug>.md",
+		"каталоге черновиков",
 		"draft.md",
-		"docs/audits/analyst/yyyy-mm-dd-<slug>.md",
+		"каталоге долгосрочных аудитов",
+		"core-workflow:workspace-paths",
 		"единственный случай записи",
 		"--audit",
 		"исходный код приложения, конфигурацию и инфраструктуру не изменяй",

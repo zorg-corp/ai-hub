@@ -11,6 +11,7 @@ tmp/
 /.ai-workspace/memory/*
 !/.ai-workspace/memory/knowledge-graph.jsonl
 .worktrees/
+/orchestrator/.ai-workspace/
 
 # Локальные настройки Claude Code
 .claude/settings.local.json

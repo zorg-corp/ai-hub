@@ -236,11 +236,10 @@ func TestArchiveSprintSkillMovesTargetSprintAnalysis(t *testing.T) {
 		"измени в YAML-шапке только поле `status` на `archived`",
 		"`prompt.md` не изменяй",
 		"<archive-dir>/analysis/",
-		"sessions/<YYYY-MM-DD>-<slug>/",
-		"hypotheses/H-<NNNN>-<slug>.md",
-		"drafts/<NNNN>-<slug>.md",
+		"сохранив его относительное расположение и имена файлов",
+		"раскладку артефактов анализа, имена файлов и правило архивации",
 		"Артефакты без `target_sprint` не изменяй и не переноси",
-		"/analyst:archive",
+		"они относятся к автономному архиву аналитики по `core-workflow:workspace-paths`",
 	} {
 		if !strings.Contains(body, token) {
 			t.Errorf("%s does not declare %q", path, token)

@@ -78,7 +78,7 @@ func TestAnalystAgentBodyRestrictsWriteBarrier(t *testing.T) {
 	_, body := splitAnalystFrontmatter(t, path)
 	lower := strings.ToLower(body)
 
-	for _, allowed := range []string{".ai-workspace/analysis/**", ".ai-workspace/memory/**", "docs/**"} {
+	for _, allowed := range []string{"каталог аналитических артефактов", "каталог графа знаний", "docs/**", "core-workflow:workspace-paths"} {
 		if !strings.Contains(lower, allowed) {
 			t.Errorf("%s does not declare allowed write path %q", path, allowed)
 		}
@@ -176,9 +176,9 @@ func TestAnalystReadmeDocumentsRoleSkillsArtifactsAndMCP(t *testing.T) {
 			t.Errorf("%s does not document skill %q", path, skill)
 		}
 	}
-	for _, artifact := range []string{"sessions/", "hypotheses/", "drafts/"} {
+	for _, artifact := range []string{"сесси", "гипотез", "черновик", "core-workflow:workspace-paths"} {
 		if !strings.Contains(lower, artifact) {
-			t.Errorf("%s does not document artifact %q", path, artifact)
+			t.Errorf("%s does not document artifact type %q", path, artifact)
 		}
 	}
 	for _, server := range []string{"memory", "sequential-thinking", "fetch", "context7", "mcp__postgres__", "mcp__clickhouse__"} {

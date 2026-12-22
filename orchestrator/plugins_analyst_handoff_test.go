@@ -70,9 +70,9 @@ func TestAnalystHypothesisSkillNumbersAndScoresHypotheses(t *testing.T) {
 		"ведущими нулями минимум до 4 знаков",
 		"номер не переиспользуй",
 		"файлы не перезаписывай",
-		"hypotheses/H-<NNNN>-<slug>.md",
+		"файл гипотезы в каталоге гипотез",
 		"шаблону hypothesis.md",
-		"status draft",
+		"начальный статус гипотезы",
 		"impact × confidence × ease",
 		"reach × impact × confidence",
 		"/ effort",
@@ -95,16 +95,16 @@ func TestAnalystToTaskSkillDraftsAndEmitsCreateTaskCommand(t *testing.T) {
 	metadata, body := readAnalystSkill(t, "to-task")
 	assertAnalystSkillOrchestrator(t, "to-task", metadata)
 	assertAnalystSkillContains(t, "to-task", body, []string{
-		"drafts/<NNNN>-<slug>.md",
+		"каталоге черновиков по core-workflow:workspace-paths",
 		"шаблону draft.md",
 		"status handed_off",
 		"target_sprint — целевой спринт",
 		"statement_ref пуст",
 		"status гипотезы в in_sprint",
 		"Не создавай файл постановки",
-		"в .ai-workspace/tasks/ не пиши",
+		"файлы задач не пиши",
 		"create-task не вызывай",
-		"/core-workflow:create-task --sprint=<sprint-id> @.ai-workspace/analysis/drafts/<NNNN>-<slug>.md",
+		"/core-workflow:create-task --sprint=<sprint-id> @<путь черновика>",
 		"statement_ref заполняется повторным запуском",
 	})
 
@@ -122,11 +122,11 @@ func TestAnalystArchiveSkillTransfersArtifactsOutOfAnalysis(t *testing.T) {
 	metadata, body := readAnalystSkill(t, "archive")
 	assertAnalystSkillOrchestratorTools(t, "archive", metadata, "Agent, Bash")
 	assertAnalystSkillContains(t, "archive", body, []string{
-		".ai-workspace/archive/analysis/YYYY-MM/",
-		"status summarized",
-		"status rejected",
+		"автономный архив аналитики по справочнику `core-workflow:workspace-paths`",
+		"сессия и черновик — после сводки",
+		"гипотеза — после отклонения",
 		"Артефакт с непустым target_sprint пропускай",
-		"сессия переносится как sessions/",
+		"с сохранением его имени и относительного расположения",
 		"замени только status на archived",
 	})
 
@@ -189,7 +189,7 @@ func TestAnalystMemorySyncWithoutMCPReportsInsteadOfWriting(t *testing.T) {
 	}
 	assertAnalystSkillContains(t, "memory-sync", body, []string{
 		"Не вызывай ни один MCP-инструмент",
-		"не создавай, не изменяй и не удаляй .ai-workspace/memory/knowledge-graph.jsonl",
+		"не создавай, не изменяй и не удаляй файл графа знаний",
 		"подключить плагин memory",
 		"MEMORY_FILE_PATH",
 		"markdown-предложение изменений",

@@ -39,39 +39,39 @@ disable-model-invocation: true
 - Прочитай ${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md и соблюдай барьер записи агента: изменяй только аналитические артефакты, исходный код, конфиги, файлы задач и постановок не трогай.
 - Загрузи справочники core-workflow:workspace-paths, core-workflow:task-reports и core-workflow:docs-sync: пути, статусы, нумерацию и правила документации бери только оттуда.
 - Используй шаблон ${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/templates/draft.md; не воспроизводи его разметку по памяти.
-- Файл постановки в statements/ не создавай, в .ai-workspace/tasks/ не пиши, create-task не вызывай и спринт не создавай: handoff оптимистичный.
+- Файл постановки не создавай, файлы задач не пиши, create-task не вызывай и спринт не создавай: handoff оптимистичный (пути — по core-workflow:workspace-paths).
 - Проверяй доступность MCP до вызова: memory — mcp__plugin_memory_memory__* или mcp__memory__*. Недоступный инструмент не вызывай, шаг не прерывай и ошибок не выводи.
 - Если доступен скилл memory:memory-usage, при записи следуй его правилам графа: search-first, атомарные наблюдения, относительная ссылка на источник.
 - В ответ верни путь черновика, целевой спринт, новое состояние источника и точную команду create-task. Не пересказывай содержимое файлов целиком.
 
 Определение целевого спринта:
-1. Если целевой спринт передан, проверь формат sprint-NN и отсутствие его имени среди архивных директорий YYYY-MM_<sprint-id>/; при нарушении верни ошибку без записи файлов.
+1. Если целевой спринт передан, проверь формат sprint-NN и отсутствие его имени среди архивных директорий (раскладка архива — по core-workflow:workspace-paths); при нарушении верни ошибку без записи файлов.
 2. Иначе возьми непустой target_sprint исходного артефакта.
 3. Иначе определи активные спринты по правилу core-workflow:workspace-paths и используй единственный; при отсутствии или нескольких активных спринтах верни список и попроси повторить вызов с --sprint, файлы не создавай.
 
 Режим list:
-1. Просканируй артефакты анализа и отбери кандидатов на handoff: сессии и черновики со status summarized без target_sprint, гипотезы со status accepted без target_sprint.
+1. Просканируй артефакты анализа и отбери кандидатов на handoff: сессии и черновики в статусе, готовом к передаче, без target_sprint; гипотезы с принятым статусом без target_sprint (статусы — по core-workflow:workspace-paths).
 2. Верни нумерованный список: путь, статус, краткая тема и рекомендуемый target_sprint, если он однозначен. Файлы не изменяй.
 
 Режим session:
 1. Найди каталог сессии, прочитай prompt.md, notes.md, summary.md и impact.md при наличии; при отсутствии сессии верни ошибку без записи файлов.
-2. Проверь YAML-шапку notes.md: status должен быть active или summarized, target_sprint пуст; иначе верни текущее состояние и предложи /analyst:status.
-3. Определи следующий свободный номер <NNNN> среди файлов drafts/ и slug — латинский kebab-case до 40 символов по смыслу итога сессии.
-4. Создай drafts/<NNNN>-<slug>.md по шаблону draft.md: status handed_off, target_sprint — целевой спринт, statement_ref пуст; заполни контекст и цель из prompt.md и summary.md, предлагаемые изменения, ограничения и риски, критерии приемки, источники со ссылкой на каталог сессии.
+2. Проверь YAML-шапку notes.md: статус должен допускать handoff по core-workflow:workspace-paths, target_sprint пуст; иначе верни текущее состояние и предложи /analyst:status.
+3. Определи следующий свободный номер <NNNN> среди файлов черновиков по core-workflow:workspace-paths и slug — латинский kebab-case до 40 символов по смыслу итога сессии.
+4. Создай файл черновика в каталоге черновиков по core-workflow:workspace-paths по шаблону draft.md: status handed_off, target_sprint — целевой спринт, statement_ref пуст; заполни контекст и цель из prompt.md и summary.md, предлагаемые изменения, ограничения и риски, критерии приемки, источники со ссылкой на каталог сессии.
 5. Переведи status в notes.md и summary.md в handed_off и заполни target_sprint; остальные поля шапки сохрани без изменений.
-6. Верни путь черновика и точную команду: /core-workflow:create-task --sprint=<sprint-id> @.ai-workspace/analysis/drafts/<NNNN>-<slug>.md.
+6. Верни путь черновика и точную команду: /core-workflow:create-task --sprint=<sprint-id> @<путь черновика>.
 
 Режим hypothesis:
 1. Найди гипотезу по идентификатору; при отсутствии верни ошибку без записи файлов.
 2. Проверь status: допустим accepted без target_sprint; иначе верни текущее состояние и предложи /analyst:hypothesis --hypothesis=<H-NNNN> для доработки.
-3. Определи следующий свободный номер <NNNN> среди файлов drafts/ и slug по смыслу гипотезы.
-4. Создай drafts/<NNNN>-<slug>.md по шаблону draft.md: status handed_off, target_sprint — целевой спринт, statement_ref пуст; перенеси формулировку, метрики успеха и план проверки в контекст, план проверки — в критерии приемки, контр-аргументы — в ограничения и риски, добавь ссылку на гипотезу.
+3. Определи следующий свободный номер <NNNN> среди файлов черновиков по core-workflow:workspace-paths и slug по смыслу гипотезы.
+4. Создай файл черновика в каталоге черновиков по core-workflow:workspace-paths по шаблону draft.md: status handed_off, target_sprint — целевой спринт, statement_ref пуст; перенеси формулировку, метрики успеха и план проверки в контекст, план проверки — в критерии приемки, контр-аргументы — в ограничения и риски, добавь ссылку на гипотезу.
 5. Переведи status гипотезы в in_sprint и заполни target_sprint. Статус handed_off для гипотез контрактом не предусмотрен: их эквивалент handoff — in_sprint.
-6. Верни путь черновика и точную команду: /core-workflow:create-task --sprint=<sprint-id> @.ai-workspace/analysis/drafts/<NNNN>-<slug>.md.
+6. Верни путь черновика и точную команду: /core-workflow:create-task --sprint=<sprint-id> @<путь черновика>.
 
 Режим draft:
 1. Найди черновик по номеру; при отсутствии верни ошибку без записи файлов.
-2. Уточни statement_ref: при переданной постановке используй её путь как есть; иначе найди постановку по slug в statements/ целевого спринта и заполни только при однозначном совпадении.
+2. Уточни statement_ref: при переданной постановке используй её путь как есть; иначе найди постановку по slug в каталоге исходных постановок целевого спринта (путь — по `core-workflow:workspace-paths`) и заполни только при однозначном совпадении.
 3. Заполни statement_ref в YAML-шапке черновика и связанного источника (notes.md, summary.md или гипотезы), не меняя status и target_sprint.
 4. Если постановка не найдена, верни черновик и напоминание повторить запуск с --statement=<путь> после её создания.
 
@@ -86,7 +86,7 @@ disable-model-invocation: true
 2. Выведи точную команду без сокращений:
 
 ```text
-/core-workflow:create-task --sprint=<sprint-id> @.ai-workspace/analysis/drafts/<NNNN>-<slug>.md
+/core-workflow:create-task --sprint=<sprint-id> @<путь черновика>
 ```
 
 3. Явно укажи, что `statement_ref` уточняется повторным запуском `/analyst:to-task --draft=<NNNN> --statement=<путь>` после создания постановки.
