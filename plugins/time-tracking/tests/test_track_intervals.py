@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,6 +18,34 @@ REPO_ROOT = PLUGIN_ROOT.parents[1]
 SPRINT = "sprint-02"
 AGENT = "core-workflow:coder"
 STATE_RELATIVE = ".ai-workspace/time-tracking/state.json"
+COMPETITOR_CODE = r"""
+import fcntl
+import os
+import sys
+
+lock_path, task_path, ready_path, start, end = sys.argv[1:6]
+os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+with open(task_path, "r", encoding="utf-8", newline="") as handle:
+    snapshot = handle.read()
+with open(ready_path, "w", encoding="utf-8", newline="\n") as handle:
+    handle.write("ready\n")
+sys.stdin.read(1)
+lines = snapshot.splitlines()
+marker = lines.index("work_intervals: []")
+lines[marker:marker + 1] = [
+    "work_intervals:",
+    '  - start: "%s"' % start,
+    '    end: "%s"' % end,
+    '    agent: "core-workflow:reviewer"',
+]
+lines.insert(1, 'custom_field: "keep-me"')
+with open(task_path, "w", encoding="utf-8", newline="\n") as handle:
+    handle.write("\n".join(lines) + "\n")
+fcntl.flock(fd, fcntl.LOCK_UN)
+os.close(fd)
+"""
 
 
 def load_hook():
@@ -62,8 +91,10 @@ class TrackIntervalsTestCase(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
-    def make_task(self, task_id, status="in_progress", active_agent=AGENT, role="coder", name=None, interval_start=None):
-        path = self.tasks_dir / (name or f"{task_id}-task.md")
+    def make_task(self, task_id, status="in_progress", active_agent=AGENT, role="coder", name=None, interval_start=None, sprint=SPRINT):
+        tasks_dir = self.root / ".ai-workspace" / "tasks" / sprint / role
+        tasks_dir.mkdir(parents=True, exist_ok=True)
+        path = tasks_dir / (name or f"{task_id}-task.md")
         if interval_start is None:
             intervals_block = ["work_intervals: []"]
         else:
@@ -75,7 +106,7 @@ class TrackIntervalsTestCase(unittest.TestCase):
         lines = [
             "---",
             f'id: "{task_id}"',
-            f'sprint: "{SPRINT}"',
+            f'sprint: "{sprint}"',
             f'title: "Task {task_id}"',
             f'role: "{role}"',
             f'status: "{status}"',
@@ -108,6 +139,50 @@ class TrackIntervalsTestCase(unittest.TestCase):
 
     def send_edit(self, task_path, session_id, cwd=None):
         self.send("PostToolUse", session_id, cwd=cwd, tool_name="Edit", file_path=task_path)
+
+    def hook_env(self):
+        env = os.environ.copy()
+        env["AI_WORKSPACE_ROOT"] = str(self.root)
+        env["AI_TIME_TRACKING_IDLE_TIMEOUT_MIN"] = "15"
+        return env
+
+    def hook_payload(self, event, session_id, cwd=None, tool_name=None, file_path=None):
+        payload = {
+            "session_id": session_id,
+            "cwd": str(cwd if cwd is not None else self.worktree),
+            "hook_event_name": event,
+        }
+        if tool_name is not None:
+            payload["tool_name"] = tool_name
+        if file_path is not None:
+            payload["tool_input"] = {"file_path": str(file_path)}
+        return json.dumps(payload)
+
+    def start_hook(self, payload_text, cwd=None, env=None):
+        return subprocess.Popen(
+            [sys.executable, str(HOOK_PATH)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=str(cwd if cwd is not None else self.worktree),
+            env=env if env is not None else self.hook_env(),
+        )
+
+    def run_hook(self, event, session_id, cwd=None, tool_name=None, file_path=None, env=None, timeout=30):
+        payload = self.hook_payload(event, session_id, cwd=cwd, tool_name=tool_name, file_path=file_path)
+        process = self.start_hook(payload, cwd=cwd, env=env)
+        _, stderr = process.communicate(payload, timeout=timeout)
+        self.assertEqual(process.returncode, 0, stderr)
+        return stderr
+
+    def wait_for_file(self, path, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists():
+                return True
+            time.sleep(0.01)
+        return False
 
     def state_file(self):
         return self.root / ".ai-workspace" / "time-tracking" / "state.json"
@@ -518,6 +593,142 @@ class TrackIntervalsTestCase(unittest.TestCase):
         )
         self.assertEqual(ignored.returncode, 0, ignored.stderr)
         self.assertIn(STATE_RELATIVE, ignored.stdout)
+
+    def test_post_tool_use_uses_central_locks_without_legacy_lock(self):
+        task = self.make_task("0001")
+        self.send_edit(task, "session-a")
+
+        locks_dir = self.root / ".ai-workspace" / ".locks"
+        self.assertTrue((locks_dir / "sprint-02-0001.lock").is_file())
+        self.assertEqual(sorted(self.tasks_dir.rglob("*.md.lock")), [])
+        self.assertEqual(sorted(self.tasks_dir.rglob("*.lock")), [])
+
+    @unittest.skipIf(HOOK.fcntl is None, "fcntl is required for interprocess locking")
+    def test_concurrent_edits_preserve_both_intervals(self):
+        task = self.make_task("0001")
+        locks_dir = self.root / ".ai-workspace" / ".locks"
+        lock_path = locks_dir / "sprint-02-0001.lock"
+        ready_path = self.root / "competitor-ready"
+        reviewer_start = "2026-12-22T10:00:00+00:00"
+        reviewer_end = "2026-12-22T10:03:00+00:00"
+
+        competitor = subprocess.Popen(
+            [sys.executable, "-c", COMPETITOR_CODE, str(lock_path), str(task), str(ready_path), reviewer_start, reviewer_end],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=str(self.worktree),
+            env=self.hook_env(),
+        )
+        hook = None
+        try:
+            self.assertTrue(self.wait_for_file(ready_path), "competitor did not acquire the canonical lock")
+            payload = self.hook_payload("PostToolUse", "session-a", tool_name="Edit", file_path=task)
+            hook = self.start_hook(payload)
+            hook.stdin.write(payload)
+            hook.stdin.close()
+            try:
+                hook.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                pass
+            competitor.stdin.write("release\n")
+            competitor.stdin.flush()
+            competitor.stdin.close()
+            competitor.wait(timeout=20)
+            self.assertEqual(competitor.returncode, 0, competitor.stderr.read())
+            hook.wait(timeout=20)
+            self.assertEqual(hook.returncode, 0, hook.stderr.read())
+        finally:
+            for process in (competitor, hook):
+                if process is None:
+                    continue
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
+                for stream in (process.stdin, process.stdout, process.stderr):
+                    if stream is not None and not stream.closed:
+                        stream.close()
+
+        intervals = self.read_intervals(task)
+        self.assertEqual(len(intervals), 2)
+        self.assertEqual(intervals[0]["agent"], "core-workflow:reviewer")
+        self.assertIn("end", intervals[0])
+        self.assertEqual(self.interval_minutes(intervals[0]), 3.0)
+        self.assertNotIn("end", intervals[1])
+        self.assertIn('custom_field: "keep-me"', self.read_header(task))
+
+        coder_start = iso_at(minutes_ago(5))
+        self.rewind_open_interval(task, coder_start, coder_start)
+        self.send("SessionEnd", "session-a")
+
+        intervals = self.read_intervals(task)
+        self.assertEqual(len(intervals), 2)
+        for interval in intervals:
+            self.assertIn("end", interval)
+        header = self.read_header(task)
+        duration = float(HOOK.extract_field(header, "duration_min"))
+        expected = round(sum(self.interval_minutes(item) for item in intervals), 2)
+        self.assertAlmostEqual(duration, expected, places=2)
+        self.assertEqual(HOOK.extract_field(header, "intervals_count"), "2")
+        self.assertEqual(set(self.read_by_agent(task)), {"core-workflow:reviewer", AGENT})
+        self.assertIn('custom_field: "keep-me"', header)
+        self.assertEqual(self.read_state()["active_intervals"], {})
+
+    def test_same_task_id_in_different_sprints_uses_distinct_locks(self):
+        first = self.make_task("0001", sprint="sprint-01")
+        second = self.make_task("0001", sprint="sprint-02")
+        self.send_edit(first, "session-a")
+        self.send_edit(second, "session-b")
+
+        locks_dir = self.root / ".ai-workspace" / ".locks"
+        first_lock = locks_dir / "sprint-01-0001.lock"
+        second_lock = locks_dir / "sprint-02-0001.lock"
+        self.assertTrue(first_lock.is_file())
+        self.assertTrue(second_lock.is_file())
+        self.assertNotEqual(first_lock.name, second_lock.name)
+        self.assertEqual(sorted((self.root / ".ai-workspace" / "tasks").rglob("*.md.lock")), [])
+
+    def test_hook_with_cwd_inside_tasks_sprint_does_not_create_nested_workspace(self):
+        sprint_dir = self.root / ".ai-workspace" / "tasks" / SPRINT
+        env = self.hook_env()
+        env.pop("AI_WORKSPACE_ROOT", None)
+
+        self.run_hook("SessionStart", "session-a", cwd=sprint_dir, env=env)
+
+        self.assertFalse((sprint_dir / ".ai-workspace").exists())
+        self.assertTrue((self.root / ".ai-workspace" / ".locks" / "time-tracking-state.lock").is_file())
+
+    @unittest.skipIf(HOOK.fcntl is None, "fcntl is required for interprocess locking")
+    def test_parallel_events_on_single_task_finish_without_deadlock(self):
+        task = self.make_task("0001")
+        processes = []
+        payloads = []
+        for index in range(6):
+            payload = self.hook_payload("PostToolUse", f"session-{index}", tool_name="Edit", file_path=task)
+            processes.append(self.start_hook(payload))
+            payloads.append(payload)
+
+        started = time.monotonic()
+        try:
+            for process, payload in zip(processes, payloads):
+                _, stderr = process.communicate(payload, timeout=30)
+                self.assertEqual(process.returncode, 0, stderr)
+        except subprocess.TimeoutExpired:
+            self.fail("hook processes did not finish within the timeout")
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate()
+
+        self.assertLess(time.monotonic() - started, 30.0)
+        self.assertTrue((self.root / ".ai-workspace" / ".locks" / "sprint-02-0001.lock").is_file())
+        self.assertEqual(sorted(self.tasks_dir.rglob("*.md.lock")), [])
+        intervals = self.read_intervals(task)
+        self.assertEqual(len(intervals), 1)
+        self.assertNotIn("end", intervals[0])
+        self.assertEqual(float(HOOK.extract_field(self.read_header(task), "duration_min")), 0.0)
 
 
 if __name__ == "__main__":

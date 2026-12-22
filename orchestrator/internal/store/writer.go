@@ -38,7 +38,7 @@ func (writer *FileTaskWriter) UpdateHeader(ctx context.Context, sprint model.Spr
 	if err != nil {
 		return err
 	}
-	lockPath := filepath.Join(writer.root, ".ai-workspace", ".locks", string(sprint)+"-"+string(id)+".lock")
+	lockPath := filepath.Join(writer.root, ".ai-workspace", ".locks", taskLockName(sprint, id))
 	return withFileLock(ctx, lockPath, func() error {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -64,6 +64,10 @@ func (writer *FileTaskWriter) UpdateHeader(ctx context.Context, sprint model.Spr
 		}
 		return nil
 	})
+}
+
+func taskLockName(sprint model.SprintID, id model.TaskID) string {
+	return string(sprint) + "-" + string(id) + ".lock"
 }
 
 func (writer *FileTaskWriter) locate(sprint model.SprintID, id model.TaskID) (string, error) {

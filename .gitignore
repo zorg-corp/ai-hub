@@ -6,7 +6,7 @@ tmp/
 *_diff
 
 # Рабочее пространство агентов и изолированные worktree
-.ai-workspace/
+/.ai-workspace/
 .worktrees/
 
 # Локальные настройки Claude Code

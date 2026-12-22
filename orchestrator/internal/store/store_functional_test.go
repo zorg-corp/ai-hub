@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +130,26 @@ func TestFileStoreWorkspaceFixture(t *testing.T) {
 	}
 	if len(tempFiles) != 0 {
 		t.Fatalf("temporary files left behind: %v", tempFiles)
+	}
+}
+
+func TestUpdateHeaderWritesCanonicalLockOnly(t *testing.T) {
+	t.Parallel()
+	root := newWorkspace(t)
+	writer, err := store.NewFileTaskWriter(root)
+	if err != nil {
+		t.Fatalf("new writer: %v", err)
+	}
+	if err := writer.UpdateHeader(context.Background(), "sprint-01", "0001", store.HeaderPatch{"status": model.StatusReview}); err != nil {
+		t.Fatalf("update header: %v", err)
+	}
+	canonical := filepath.Join(root, ".ai-workspace", ".locks", "sprint-01-0001.lock")
+	if _, err := os.Stat(canonical); err != nil {
+		t.Fatalf("canonical lock %s: %v", canonical, err)
+	}
+	legacy := taskPath(root, "sprint-01", "coder", "0001-alpha.md") + ".lock"
+	if _, err := os.Stat(legacy); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy lock %s exists or stat failed: %v", legacy, err)
 	}
 }
 

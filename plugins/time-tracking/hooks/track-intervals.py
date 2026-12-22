@@ -6,6 +6,7 @@ import re
 import glob
 import math
 import stat
+import hashlib
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
@@ -19,6 +20,11 @@ except ImportError:
 DEFAULT_IDLE_TIMEOUT_MIN = 15
 STATE_VERSION = 1
 EDIT_TOOL_NAMES = ("Edit", "MultiEdit", "Write")
+TASK_PATH_MARKER = "/.ai-workspace/tasks/"
+WORKSPACE_MARKER = "/.ai-workspace"
+SPRINT_DIR_PATTERN = re.compile(r"^sprint-[0-9]{2,}$")
+TASK_FILE_PATTERN = re.compile(r"^([0-9]{4,})(?:-.*)?\.md$")
+STATE_LOCK_NAME = "time-tracking-state.lock"
 
 
 def parse_frontmatter(text: str):
@@ -153,7 +159,8 @@ def strip_field(yaml_text: str, key: str) -> str:
 def lock_task(file_path: str):
     if fcntl is None:
         return None
-    lock_path = f"{file_path}.lock"
+    lock_dir = ensure_lock_dir(workspace_dir_for_task(file_path))
+    lock_path = os.path.join(lock_dir, task_lock_name(file_path))
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
@@ -200,18 +207,51 @@ def normalize_path(path: str) -> str:
 
 def resolve_workspace_dir() -> str:
     env_root = os.environ.get("AI_WORKSPACE_ROOT", "").strip()
-    base = env_root if env_root else os.getcwd()
-    return os.path.join(os.path.abspath(os.path.expanduser(base)), ".ai-workspace")
+    if env_root:
+        base = os.path.abspath(os.path.expanduser(env_root))
+        return os.path.join(base, ".ai-workspace")
+    base = os.path.abspath(os.path.expanduser(os.getcwd()))
+    normalized = base.replace("\\", "/")
+    index = normalized.find(f"{WORKSPACE_MARKER}/")
+    if index == -1 and normalized.endswith(WORKSPACE_MARKER):
+        index = len(normalized) - len(WORKSPACE_MARKER)
+    if index != -1:
+        root = normalized[:index] or "/"
+        return os.path.join(root, ".ai-workspace")
+    return os.path.join(base, ".ai-workspace")
 
 
 def workspace_dir_for_task(task_path: str) -> str:
-    normalized = task_path.replace("\\", "/")
-    marker = "/.ai-workspace/tasks/"
-    index = normalized.find(marker)
+    normalized = normalize_path(task_path).replace("\\", "/")
+    index = normalized.find(TASK_PATH_MARKER)
     if index != -1:
         root = normalized[:index] or "/"
         return os.path.join(root, ".ai-workspace")
     return resolve_workspace_dir()
+
+
+def task_lock_name(task_path: str) -> str:
+    normalized = normalize_path(task_path).replace("\\", "/")
+    index = normalized.find(TASK_PATH_MARKER)
+    if index != -1:
+        segments = normalized[index + len(TASK_PATH_MARKER):].split("/")
+        if len(segments) >= 2:
+            sprint_id = segments[0]
+            match = TASK_FILE_PATTERN.match(segments[-1])
+            if SPRINT_DIR_PATTERN.match(sprint_id) and match:
+                return f"{sprint_id}-{match.group(1)}.lock"
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    return f"task-{digest[:16]}.lock"
+
+
+def lock_dir_for(workspace_dir: str) -> str:
+    return os.path.join(workspace_dir, ".locks")
+
+
+def ensure_lock_dir(workspace_dir: str) -> str:
+    lock_dir = lock_dir_for(workspace_dir)
+    os.makedirs(lock_dir, mode=0o755, exist_ok=True)
+    return lock_dir
 
 
 def state_path_for(workspace_dir: str) -> str:
@@ -232,7 +272,8 @@ def state_lock(workspace_dir: str):
     fd = None
     if fcntl is not None:
         try:
-            fd = os.open(f"{path}.lock", os.O_CREAT | os.O_RDWR, 0o600)
+            lock_dir = ensure_lock_dir(workspace_dir)
+            fd = os.open(os.path.join(lock_dir, STATE_LOCK_NAME), os.O_CREAT | os.O_RDWR, 0o600)
             fcntl.flock(fd, fcntl.LOCK_EX)
         except OSError:
             if fd is not None:

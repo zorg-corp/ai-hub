@@ -110,4 +110,59 @@ if new_content != content:
 EOF
 fi
 
+remove_legacy_lock() {
+  local file="$1" fd
+  [[ -f "$file" ]] || return 0
+  if ! { exec {fd}<"$file"; } 2>/dev/null; then
+    echo "Warning: cannot open legacy lock '${file}'; skipping." >&2
+    return 0
+  fi
+  if flock -n "$fd" 2>/dev/null; then
+    rm -f -- "$file"
+    echo "Removed legacy lock: ${file}"
+  else
+    echo "Warning: legacy lock '${file}' is held by another process; skipping." >&2
+  fi
+  exec {fd}>&-
+  return 0
+}
+
+cleanup_legacy_locks() {
+  local tasks_dir="${NEW_PATH}/tasks"
+  local state_lock="${NEW_PATH}/time-tracking/state.json.lock"
+
+  if ! command -v find >/dev/null 2>&1; then
+    echo "Warning: 'find' is unavailable; skipping legacy lock cleanup." >&2
+    return 0
+  fi
+  if ! command -v flock >/dev/null 2>&1; then
+    echo "Warning: 'flock' is unavailable; skipping legacy lock cleanup." >&2
+    return 0
+  fi
+
+  if [[ -d "$tasks_dir" ]]; then
+    while IFS= read -r -d '' file; do
+      remove_legacy_lock "$file"
+    done < <(find "$tasks_dir" -type f -name '*.md.lock' -print0 2>/dev/null)
+  fi
+
+  remove_legacy_lock "$state_lock"
+
+  if [[ -d "$tasks_dir" ]]; then
+    local nested
+    for nested in "$tasks_dir"/*/.ai-workspace; do
+      [[ -d "$nested" ]] || continue
+      while IFS= read -r -d '' file; do
+        remove_legacy_lock "$file"
+      done < <(find "$nested" -type f -name '*.md.lock' -print0 2>/dev/null)
+      while IFS= read -r -d '' file; do
+        remove_legacy_lock "$file"
+      done < <(find "$nested" -type f -path '*/time-tracking/state.json.lock' -print0 2>/dev/null)
+      find "$nested" -depth -type d -empty -delete 2>/dev/null || true
+    done
+  fi
+}
+
+cleanup_legacy_locks || true
+
 echo "Workspace migration completed for ${TARGET_DIR}."
