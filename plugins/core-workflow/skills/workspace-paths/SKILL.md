@@ -82,12 +82,12 @@ user-invocable: false
 ### Служебная директория межпроцессных блокировок (`.ai-workspace/.locks/`)
 * **Путь:** `.ai-workspace/.locks/` от `WORKSPACE_ROOT` (см. п. 0). Директория создаётся с правами `0755` перед открытием лок-файла, входит в `.ai-workspace/` (в `.gitignore`) и не относится к артефактам задач, отчётам или архиву.
 * **Имена и владельцы:**
-  * `<sprint-id>-<NNNN>.lock` — YAML-шапка файла задачи; один и тот же лок для Python `time-tracking` и Go `store` (оркестратор `ai-runner`).
-  * `events.lock` — append-only `.ai-workspace/events.jsonl`; владелец Go `store`.
-  * `git-merge.lock` — Merge Queue и git-операции; владелец Go `merge`.
-  * `time-tracking-state.lock` — `.ai-workspace/time-tracking/state.json`; владелец Python `time-tracking`.
+  * `<sprint-id>-<NNNN>.lock` — YAML-шапка файла задачи; один и тот же лок для плагина `time-tracking` и оркестратора `ai-runner`.
+  * `events.lock` — append-only `.ai-workspace/events.jsonl`; владелец — оркестратор `ai-runner`.
+  * `git-merge.lock` — Merge Queue и git-операции; владелец — оркестратор `ai-runner`.
+  * `time-tracking-state.lock` — `.ai-workspace/time-tracking/state.json`; владелец — плагин `time-tracking`.
   * `task-<hash>.lock` — fallback для задачи вне `<root>/.ai-workspace/tasks/<sprint-id>/<role>/`, где `<hash>` — первые 16 hex-символов `sha256` нормализованного абсолютного пути; префиксы `sprint-` и `task-` не пересекаются.
-* **Один лок на задачу:** Python-хук и Go-оркестратор сериализуют правку шапки одним файлом `<sprint-id>-<NNNN>.lock`. Имя строится лексически из пути задачи (`abspath` + `normpath`, без `realpath`), поэтому `git worktree` не расщепляет директорию локов при едином `AI_WORKSPACE_ROOT`.
+* **Один лок на задачу:** хук `time-tracking` и оркестратор `ai-runner` сериализуют правку шапки одним файлом `<sprint-id>-<NNNN>.lock`. Имя строится лексически из пути задачи (`abspath` + `normpath`, без `realpath`), поэтому `git worktree` не расщепляет директорию локов при едином `AI_WORKSPACE_ROOT`.
 * **Инвариант порядка захвата:** сначала `time-tracking-state.lock`, затем task-лок; блокировка state никогда не удерживается при захвате task-лока. `events.lock` и `git-merge.lock` в иерархию не входят.
 * **Запрет двойного лока:** локи прежней схемы (рядом с файлом задачи и рядом с `state.json`) и новый лок одновременно не используются — это даёт split-brain. Легаси-локи код не читает и не создаёт.
 * **Очистка только при простое:** удалять лок-файл безопасно лишь при отсутствии удерживающего его процесса (`flock` привязан к inode). Автоматическая очистка из хуков запрещена; удаление выполняется при простое, только при успешном `flock -n`, иначе файл пропускается. `archive-sprint` удаляет только `.locks/<sprint-id>-*.lock` архивируемого спринта и не трогает общие локи; легаси-локи прежней схемы рядом с задачами автоматически не удаляются.
