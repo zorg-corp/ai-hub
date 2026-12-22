@@ -6,7 +6,10 @@ tmp/
 *_diff
 
 # Рабочее пространство агентов и изолированные worktree
-/.ai-workspace/
+/.ai-workspace/*
+!/.ai-workspace/memory/
+/.ai-workspace/memory/*
+!/.ai-workspace/memory/knowledge-graph.jsonl
 .worktrees/
 
 # Локальные настройки Claude Code

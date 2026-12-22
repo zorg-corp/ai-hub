@@ -17,7 +17,8 @@
     "frontend-ts:security-reviewer": "opus",
     "ml-engineering:ml-infra-architect": "opus",
     "ml-engineering:ml-ranking-scientist": "opus",
-    "ml-engineering:ml-data-engineer": "sonnet"
+    "ml-engineering:ml-data-engineer": "sonnet",
+    "analyst:analyst": "opus"
   },
   "permissions": {
     "allow": [
@@ -28,7 +29,10 @@
       "Read(.ai-workspace/**)",
       "Write(.ai-workspace/**)",
       "Edit(.ai-workspace/**)",
-      "mcp__plugin_context7_context7__*"
+      "mcp__plugin_context7_context7__*",
+      "mcp__plugin_memory_memory__*",
+      "mcp__plugin_sequential-thinking_sequential-thinking__*",
+      "mcp__plugin_fetch_fetch__*"
     ],
     "deny": [
       "Read(.env)",

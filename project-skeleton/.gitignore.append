@@ -1,3 +1,6 @@
 # Claude Code: локальные настройки и операционная папка агентов
 .claude/settings.local.json
-/.ai-workspace/
+/.ai-workspace/*
+!/.ai-workspace/memory/
+/.ai-workspace/memory/*
+!/.ai-workspace/memory/knowledge-graph.jsonl

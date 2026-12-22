@@ -1,7 +1,7 @@
 # 5. Централизация lock-файлов в `.ai-workspace/.locks/`
 
 * **Дата:** 2026-12-22
-* **Статус:** Accepted
+* **Статус:** Accepted, amended by [0006-knowledge-graph-memory-contract.md](0006-knowledge-graph-memory-contract.md)
 * **Затрагиваемые компоненты / модули (`app_id`):** `plugins/time-tracking` (`hooks/track-intervals.py`), `orchestrator` (`internal/store`, `internal/merge`), `plugins/core-workflow` (`skills/workspace-paths`, `skills/archive-sprint`), `bin/migrate-workspace.sh`
 
 ## Контекст (Context)

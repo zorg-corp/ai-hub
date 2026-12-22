@@ -26,7 +26,12 @@ user-invocable: false
 * **Plan-sidecar (в `.gitignore`, обязателен):** `.ai-workspace/reports/<sprint-id>/architect/<NNNN>-<slug>-plan.json` — машинное состояние плана рядом с Markdown-планом.
 * **Файлы обратной связи цикла планирования (в `.gitignore`):** `.ai-workspace/plan/<sprint-id>/<statement-id>/feedback-<NNNN>.json`
 * **Сводный отчет активного спринта (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/sprint-report.md`
+* **Сессии анализа (в `.gitignore`):** `.ai-workspace/analysis/sessions/<YYYY-MM-DD>-<slug>/` — `prompt.md` (неизменяемый дословный промт пользователя), `notes.md`, `summary.md` и опциональный `impact.md`
+* **Реестр гипотез (в `.gitignore`):** `.ai-workspace/analysis/hypotheses/H-<NNNN>-<slug>.md`
+* **Черновики постановок (в `.gitignore`):** `.ai-workspace/analysis/drafts/<NNNN>-<slug>.md`
+* **Граф знаний (в Git):** `.ai-workspace/memory/knowledge-graph.jsonl`
 * **Архив завершенных спринтов (в `.gitignore`):** `.ai-workspace/archive/YYYY-MM_<sprint-id>/`
+* **Автономный архив аналитики (в `.gitignore`):** `.ai-workspace/archive/analysis/YYYY-MM/`
 * **Архитектурные аудиты (в Git):** `docs/audits/<role>/YYYY-MM-DD-<slug>.md`
 * **Индекс документации (в Git):** `docs/index.md`
 * **Архитектурные решения (в Git):** `docs/adr/<NNNN>-<slug>.md` (минимум 4 знака с ведущими нулями)
@@ -36,6 +41,17 @@ user-invocable: false
   * `security`: `.ai-workspace/reports/<sprint-id>/security/<NNNN>.md` — обязательный `verdict: APPROVED | CHANGES_REQUESTED | BLOCKED`.
 * **Приоритет `report_path`:** если в файле задачи задан `report_path`, он используется как путь отчёта/вердикта для роли, совпадающей с `role` задачи; для остальных ролей используются стандартные пути вердиктов выше. Это сохраняет обратную совместимость с задачами старого формата.
 * **Отчёты `coder` и `architect`:** сохраняются по правилам выше (`<NNNN>-<slug>.md`) и обязательного поля `verdict` не имеют.
+
+### Политика версионирования `.ai-workspace/`
+* Единственный отслеживаемый Git-файл внутри `.ai-workspace/` — `.ai-workspace/memory/knowledge-graph.jsonl`.
+* Очереди задач, отчёты, `statements/`, `plan/`, `analysis/`, `archive/`, `events.jsonl`, `.locks/`, `time-tracking/` и остальное содержимое `memory/` остаются в `.gitignore`.
+* Точный блок правил `.gitignore`, резолв `MEMORY_FILE_PATH`, владение записью и правила исключения графа из коммитов оркестратора зафиксированы в ADR `docs/adr/0006-knowledge-graph-memory-contract.md`; этот справочник их не дублирует.
+
+### Статусы артефактов анализа (`analysis/`)
+* **Сессия анализа** (`analysis/sessions/<YYYY-MM-DD>-<slug>/notes.md`) и **черновик постановки** (`analysis/drafts/<NNNN>-<slug>.md`): `active | summarized | handed_off | archived`.
+* **Гипотеза** (`analysis/hypotheses/H-<NNNN>-<slug>.md`): `draft | validating | accepted | rejected | in_sprint | archived`.
+* Обязательные YAML-поля артефактов анализа — `target_sprint` и `statement_ref`; их заполняет владелец артефакта (плагин `analyst` или агент, создавший артефакт) при передаче в спринт.
+* Артефакт без `target_sprint` архивируется автономно, артефакт с `target_sprint: <sprint-id>` — вместе со спринтом (см. п. 2).
 
 ### Правило исходных постановок (`statements/`)
 * Каждая постановка сохраняется отдельным файлом с порядковым номером `<NNNN>`: в новом спринте — `0001`, при добавлении следующей постановки — `0002` и далее.
@@ -93,7 +109,9 @@ user-invocable: false
 * **Очистка только при простое:** удалять лок-файл безопасно лишь при отсутствии удерживающего его процесса (`flock` привязан к inode). Автоматическая очистка из хуков запрещена; удаление выполняется при простое, только при успешном `flock -n`, иначе файл пропускается. `archive-sprint` удаляет только `.locks/<sprint-id>-*.lock` архивируемого спринта и не трогает общие локи; легаси-локи прежней схемы рядом с задачами автоматически не удаляются.
 
 ## 2. Правило работы с архивом
-Агентам **запрещено** сканировать или читать директорию архива спринтов в фоновом режиме без прямого указания пользователя (это экономит контекст и предотвращает смешивание старых задач с активным спринтом).
+Агентам **запрещено** сканировать или читать директорию архива в фоновом режиме без прямого указания пользователя (это экономит контекст и предотвращает смешивание старых задач с активным спринтом).
+* **Автономный архив аналитики** — `.ai-workspace/archive/analysis/YYYY-MM/`: артефакты `analysis/` без `target_sprint`, переносятся скиллом `/analyst:archive`; `archive-sprint` их не обрабатывает.
+* **Архив спринта** — `.ai-workspace/archive/YYYY-MM_<sprint-id>/analysis/`: артефакты `analysis/` с `target_sprint: <sprint-id>`, переносятся `archive-sprint`; `/analyst:archive` их не обрабатывает. Двойная обработка исключается значением `target_sprint`.
 * **Единственное исключение:** при автосоздании нового спринта и при проверке `--sprint=<sprint-id>` на повторное использование номера разрешено перечислить только имена директорий архива (`YYYY-MM_<sprint-id>/`); открывать и читать файлы внутри архива по-прежнему запрещено без прямого указания пользователя.
 
 ## 3. Справочник ролей (`created_by` и очереди)

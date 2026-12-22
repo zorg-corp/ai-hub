@@ -12,6 +12,14 @@
 ## Контракты и схемы данных
 * CLI, конфигурация и события оркестратора: раздел [«Оркестратор `ai-runner`» в README](../README.md#оркестратор-ai-runner-go) и пакеты `orchestrator/cmd/ai-runner`, `orchestrator/internal/config`, `orchestrator/internal/store`, `orchestrator/internal/plan`.
 * Схемы баз данных и миграции: не применимо (файловые артефакты и JSONL-журнал событий).
+* Граф знаний и аналитические артефакты: `.ai-workspace/memory/knowledge-graph.jsonl` — единственный версионируемый файл рабочего пространства, `.ai-workspace/analysis/**` и автономный архив аналитики описаны в [ADR 0006](adr/0006-knowledge-graph-memory-contract.md) и [ADR 0007](adr/0007-analyst-analysis-workspace.md).
+
+## Аналитика и память
+* [plugins/analyst/README.md](../plugins/analyst/README.md) — субагент `analyst:analyst`, скиллы `/analyst:*`, артефакты анализа, барьер записи и handoff в `create-task`.
+* [plugins/memory/README.md](../plugins/memory/README.md) — автономный MCP Knowledge Graph, резолв `MEMORY_FILE_PATH`, имена инструментов и graceful degradation.
+* [plugins/sequential-thinking/README.md](../plugins/sequential-thinking/README.md) — автономный MCP Sequential Thinking и границы применения.
+* [plugins/fetch/README.md](../plugins/fetch/README.md) — автономный MCP Web Fetch, предусловия `uvx` и ограничения.
+* `docs/audits/analyst/` — долгосрочные аналитические аудиты (`/analyst:impact-analysis` по явному запросу).
 
 ## Оркестратор `ai-runner`
 * `orchestrator/` — Control Plane на Go; `ai-runner.yaml` (`.claude/ai-runner.yaml`) — Data Plane подключённого репозитория. Сборка и установка — `bin/build-runner.sh`.
@@ -24,5 +32,7 @@
 * [0002 — Локальные коммиты и слияние в Merge Queue без `git push`](adr/0002-orchestrator-merge-authority.md) — локальные коммиты в `feat/...` и `merge --ff-only` в `sprint/...`, `push` и `reset --hard` запрещены.
 * [0003 — Интерактивный цикл планирования и нарезки задач](adr/0003-orchestrator-interactive-planning.md) — FSM планирования, `PLAN_STEP_RESULT` и обязательный sidecar, `--resume` с `resume_fallback`, гибридный `Feedback` (prompt-only), `feedback_path`, восстановление `Drafting`/`Slicing` с однократной публикацией `plan.approved`, идемпотентная нарезка по sidecar и `statement_path`, события в общем журнале, коды выхода `0/1/2/3`.
 * [0004 — Учёт времени: heartbeat активности, ленивый recovery простоя и возобновление на событиях активности](adr/0004-time-tracking-heartbeat-recovery.md) — state-файл `.ai-workspace/time-tracking/state.json`, порог `AI_TIME_TRACKING_IDLE_TIMEOUT_MIN`, закрытие по `last_activity_at`, `SessionEnd` и `Stop`, изоляция по `session_id`/`worktree`, якорь `suspended_intervals` и возобновление интервала на `UserPromptSubmit`/`PreToolUse`/`PostToolUse` при однозначном кандидате (статус: amended by 0005).
-* [0005 — Централизация lock-файлов в `.ai-workspace/.locks/`](adr/0005-lock-files-centralization.md) — единая директория межпроцессных локов, каноническое имя task-лока `<sprint-id>-<NNNN>.lock` для Python и Go, перенос `state.json.lock` в `.locks/time-tracking-state.lock`, инвариант порядка захвата, запрет двойного лока и очистка легаси только при простое (`flock -n`).
+* [0005 — Централизация lock-файлов в `.ai-workspace/.locks/`](adr/0005-lock-files-centralization.md) — единая директория межпроцессных локов, каноническое имя task-лока `<sprint-id>-<NNNN>.lock` для Python и Go, перенос `state.json.lock` в `.locks/time-tracking-state.lock`, инвариант порядка захвата, запрет двойного лока и очистка легаси только при простое (`flock -n`) (статус: amended by 0006).
+* [0006 — Контракт графа знаний в `.ai-workspace/memory/`](adr/0006-knowledge-graph-memory-contract.md) — единственный версионируемый файл памяти `knowledge-graph.jsonl`, резолв пути через `AI_WORKSPACE_ROOT`, точный блок `.gitignore`, read-only доступ `architect`, запись через `analyst:memory-sync`, исключение памяти из коммитов и dirty-check оркестратора.
+* [0007 — Аналитическое рабочее пространство и плагин `analyst`](adr/0007-analyst-analysis-workspace.md) — пути и статусы сессий, гипотез и черновиков, барьер записи агента, скиллы-оркестраторы, оптимистичный handoff через `create-task`, разграничение `analyst:archive` и `archive-sprint`, read-only DB MCP.
 * `docs/audits/` — отчеты архитектурных и security-аудитов.

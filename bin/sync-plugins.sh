@@ -56,6 +56,23 @@ EOF
     done < <(find "${plugin_dir}hooks" -maxdepth 1 -type f \( -name "*.sh" -o -name "*.py" \))
   fi
 
+  mcp_config="${plugin_dir}.mcp.json"
+  if [[ -f "$mcp_config" ]]; then
+    if ! mcp_error=$(python3 - "$mcp_config" <<'EOF'
+import json, sys
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as f:
+        json.load(f)
+except (OSError, json.JSONDecodeError) as exc:
+    print(f"invalid .mcp.json: {path}: {exc}")
+    sys.exit(1)
+EOF
+); then
+      plugin_errors+="$mcp_error"$'\n'
+    fi
+  fi
+
   if [[ -z "$plugin_errors" ]]; then
     echo -e "  ${GREEN}[OK]${NC} $plugin_name"
   else

@@ -49,7 +49,11 @@ ai-hub/
 │   ├── frontend-ts/             # Профиль Frontend: архитектура UI, строгий TS, API-слой, security-reviewer
 │   ├── ml-engineering/          # Профиль ML: ClickHouse/Spark/MLflow, защита от data leakage, эксперименты
 │   ├── time-tracking/           # Автоматический учёт чистого времени по интервалам статусов задач
-│   └── context7/                # Интеграция MCP Context7 для получения актуальной документации библиотек
+│   ├── context7/                # Интеграция MCP Context7 для получения актуальной документации библиотек
+│   ├── memory/                  # Автономный MCP Knowledge Graph и версионируемый граф знаний проекта
+│   ├── sequential-thinking/     # Автономный MCP Sequential Thinking: гипотезы, ветвление сценариев, аудиты
+│   ├── fetch/                   # Автономный MCP Web Fetch: внешние спецификации и документация API
+│   └── analyst/                 # Опциональный слой аналитики: обсуждения, гипотезы, handoff в create-task
 ├── project-skeleton/            # Шаблоны AGENTS.md, CLAUDE.md, settings.json и правил для целевого проекта
 ├── shared-rules/                # Общие базовые соглашения и стандарты качества
 ├── .claude-plugin/              # Манифесты совместимости с Claude Code
@@ -61,7 +65,7 @@ ai-hub/
 Система разделена на 3 слоя по принципу **«Механизм в плагинах — Политика и контекст в репозитории»**:
 
 1. **Ядро (`plugins/core-workflow`)** — универсальный конвейер разработки (`architect` → `coder` → `tester` → `reviewer`), управление очередями задач, отчетами, ADR и защита от сбоев.
-2. **Стековые и процессные расширения (`plugins/*`)** — подключаются опционально под стек или задачи проекта (`symfony-ddd`, `go-stack`, `frontend-ts`, `ml-engineering`, `time-tracking`).
+2. **Стековые, процессные и MCP-расширения (`plugins/*`)** — подключаются опционально под стек или задачи проекта (`symfony-ddd`, `go-stack`, `frontend-ts`, `ml-engineering`, `time-tracking`, `analyst`), а также автономные MCP-интеграции (`context7`, `memory`, `sequential-thinking`, `fetch`).
 3. **Проект (`project-skeleton/`)** — локальные `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` и `.claude/rules/*.md` конкретного репозитория. Локальные правила проекта всегда имеют высший приоритет.
 
 ---
@@ -83,6 +87,17 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
   --context7
 ```
 
+### Включить аналитику и MCP-расширения:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-project.sh | bash -s -- my-project \
+  --stack=go \
+  --analyst \
+  --memory \
+  --sequential-thinking \
+  --fetch
+```
+
 ### Доступные опции:
 * `--stack=symfony` PHP / Symfony проект
 * `--stack=go` Go-сервис или CLI-утилита
@@ -91,6 +106,10 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 * `--stack=ml` ML / RecSys проект с трекингом экспериментов
 * `--time-tracking` Учёт времени
 * `--context7` MCP Context7 для получения актуальной документации библиотек
+* `--analyst` Слой аналитики до постановки задач: субагент `analyst:analyst` и скиллы `/analyst:*`
+* `--memory` Автономный MCP Knowledge Graph (`@modelcontextprotocol/server-memory`) и версионируемый граф знаний
+* `--sequential-thinking` Автономный MCP Sequential Thinking для гипотез, ветвления сценариев и аудитов
+* `--fetch` Автономный MCP Web Fetch (`uvx mcp-server-fetch`) для внешних спецификаций и документации API
 * `--modules` Модули в проекте
 * `--worktrees` Добавить `.worktrees/` в `.gitignore` для изоляции `git worktree`
 
@@ -259,6 +278,7 @@ env_allowlist:
 * **Файлы вердиктов:** `tester`, `reviewer` и `security` сохраняют отдельные отчёты с обязательным `verdict` (`PASS`/`FAIL` для `tester`; `APPROVED`/`CHANGES_REQUESTED`/`BLOCKED` для `reviewer` и `security`) по шаблону `templates/verdict.md`.
 * **Фоновые справочники (подключаются автоматически):** `workspace-paths`, `work-queue`, `task-reports`.
 * **Хуки безопасности:** блокировка зависающих интерактивных CLI-команд (`PreToolUse: Bash`) и пробелов в путях создаваемых файлов (`PreToolUse: Write|Edit`).
+* **MCP-изоляция:** `coder`, `tester` и `reviewer` не получают MCP-инструменты `memory`, `sequential-thinking` и `fetch` (`disallowedTools`), чтобы не загружать их JSON-схемы в контекст; `architect` работает с памятью read-only, полный набор инструментов — у `analyst`. Отсутствие MCP-плагинов не является ошибкой (graceful degradation).
 
 ### 2. `time-tracking` (опционально)
 * **Хуки `PreToolUse` / `PostToolUse` / `UserPromptSubmit` / `SessionStart` / `SessionEnd` / `Stop`:** автоматически ведут чистые рабочие интервалы (`work_intervals` с полем `agent`, `duration_min`, `intervals_count`, `by_agent`) в YAML-шапке файла задачи при смене статуса `in_progress` ↔ `review`/`blocked`/`done`. Поле `active_agent` задаёт текущего исполнителя; при его смене без выхода из `in_progress` хук закрывает предыдущий интервал и открывает новый (эстафета агентов). Heartbeat активности пишется в лёгкий state-файл `.ai-workspace/time-tracking/state.json`, поэтому `Read`/`Bash` не переписывают файлы задач. При простое дольше `AI_TIME_TRACKING_IDLE_TIMEOUT_MIN` (по умолчанию 15 минут) зависший интервал закрывается по последней активности, а не по текущему времени; `SessionEnd` закрывает интервал сессии немедленно, `Stop` интервал не закрывает. После idle recovery или `SessionEnd` второй рабочий отрезок возобновляется на `UserPromptSubmit`/`PreToolUse`/`PostToolUse` (но не на `SessionStart`/`Stop`/`SessionEnd`): задача выбирается по привязке сессии или единственному якорю `suspended_intervals` в `worktree`, при двух и более кандидатах возобновление пропускается. Обновление шапки выполняется атомарно под межпроцессным локом `.ai-workspace/.locks/<sprint-id>-<NNNN>.lock` (временный файл + `mv`), общим с Go-оркестратором `ai-runner`; state-лок находится в `.ai-workspace/.locks/time-tracking-state.lock`. Параллельные воркеры изолированы по `session_id`/`worktree` и не теряют интервалы.
@@ -291,6 +311,46 @@ env_allowlist:
   * `/ml-engineering:ml-env-up` — поднятие и проверка работоспособности локального ML-стенда и инфраструктурных контейнеров.
   * `/ml-engineering:ml-experiment` — запуск воспроизводимого цикла эксперимента (подготовка фичей → обучение → валидация → логирование артефактов в MLflow).
 
+### 7. `memory` (опционально, `--memory`)
+
+Автономный плагин долговременной памяти: MCP Knowledge Graph и правила ведения графа знаний проекта. Не зависит от других плагинов и не требует `analyst`.
+
+* **MCP-сервер `memory` (stdio):** `npx -y @modelcontextprotocol/server-memory`; инструменты `mcp__plugin_memory_memory__*` (при проектном подключении — `mcp__memory__*`).
+* **Путь графа:** `MEMORY_FILE_PATH = ${AI_WORKSPACE_ROOT:-${CLAUDE_PROJECT_DIR}}/.ai-workspace/memory/knowledge-graph.jsonl`; при заданной `AI_WORKSPACE_ROOT` граф живёт в основном checkout, а не в worktree задачи.
+* **Версионирование:** `knowledge-graph.jsonl` — единственный отслеживаемый Git-файл внутри `.ai-workspace/`; остальное содержимое рабочего пространства остаётся в `.gitignore` (см. [ADR 0006](docs/adr/0006-knowledge-graph-memory-contract.md)).
+* **Владение записью:** `architect` — read-only (`read_graph`, `search_nodes`, `open_nodes`); куратор графа — `/analyst:memory-sync`; `coder`, `tester` и `reviewer` инструменты памяти не получают.
+* **Экономия контекста:** по умолчанию `search_nodes` + `open_nodes`; полный `read_graph` — только при полной ревизии графа.
+* **Документация плагина:** [`plugins/memory/README.md`](plugins/memory/README.md) — предусловия `node`/`npx`, резолв `MEMORY_FILE_PATH`, имена инструментов и graceful degradation.
+
+### 8. `sequential-thinking` (опционально, `--sequential-thinking`)
+
+Автономный плагин пошагового рассуждения для гипотез, ветвления сценариев, поиска противоречий и сложных архитектурных аудитов.
+
+* **MCP-сервер `sequential-thinking` (stdio):** `npx -y @modelcontextprotocol/server-sequential-thinking`; инструмент `mcp__plugin_sequential-thinking_sequential-thinking__sequentialthinking`.
+* **Границы применения:** рекомендован аналитическим и архитектурным этапам; не подключается к `coder`, `tester` и `reviewer`, чтобы не загружать схему инструмента в контекст реализации, тестов и ревью.
+* **Graceful degradation:** при отсутствии `node`/`npx` или плагина шаги выполняются штатным рассуждением без ошибок и шумных предупреждений.
+* **Документация плагина:** [`plugins/sequential-thinking/README.md`](plugins/sequential-thinking/README.md) — предусловия, параметры инструмента и fallback.
+
+### 9. `fetch` (опционально, `--fetch`)
+
+Автономный плагин чтения внешних спецификаций, документации API, стандартов и конкурентного анализа.
+
+* **MCP-сервер `fetch` (stdio):** `uvx mcp-server-fetch` (PyPI-пакет `mcp-server-fetch`); инструмент `mcp__plugin_fetch_fetch__fetch`. Официальной npm-альтернативы нет, поэтому `npx` не используется.
+* **Ограничения:** сервер не выполняет JavaScript страницы, соблюдает `robots.txt`, блокирует частные и локальные адреса (SSRF-защита) и не предназначен для передачи секретов в URL.
+* **Приоритет источников:** для документации библиотек — MCP Context7; `fetch` — для внешних спецификаций, API и стандартов.
+* **Документация плагина:** [`plugins/fetch/README.md`](plugins/fetch/README.md) — предусловия `python`/`uvx`, проверка npm-альтернативы, параметры и graceful degradation.
+
+### 10. `analyst` (опционально, `--analyst`)
+
+Слой исследований до постановки задач: обсуждения, гипотезы, анализ влияния и handoff в `core-workflow`. Аналитик не является ролью конвейера и не изменяет исходный код.
+
+* **Агент (`@agent-analyst:analyst`):** барьер записи — только `.ai-workspace/analysis/**`, `.ai-workspace/memory/**` (через MCP Memory) и `docs/**` (аудиты и аналитические документы); исходный код, конфиги, `.claude/**`, `plugins/**`, `bin/**` и `orchestrator/**` запрещены, `Bash` и `Agent` из инструментов исключены.
+* **Скиллы (`/analyst:<skill>`):** `discuss`, `resume`, `hypothesis`, `impact-analysis`, `status`, `to-task`, `archive`, `memory-sync`. Мутирующие скиллы — оркестраторы записи через субагента (`allowed-tools: Agent`, `disable-model-invocation: true`); `archive` дополнительно получает `Bash` (`allowed-tools: Agent, Bash`) и физически переносит артефакты в архив после проверки кандидатов субагентом, `status` работает read-only.
+* **Handoff:** `/analyst:to-task` готовит черновик постановки и выдаёт команду `/core-workflow:create-task --sprint=<sprint-id> @.ai-workspace/analysis/drafts/<NNNN>-<slug>.md`; задачи создаёт `core-workflow`.
+* **Артефакты и архивы:** сессии, гипотезы и черновики в `.ai-workspace/analysis/`; артефакты без `target_sprint` переносит `/analyst:archive` в `.ai-workspace/archive/analysis/YYYY-MM/`, артефакты с `target_sprint` — `archive-sprint` (см. [ADR 0007](docs/adr/0007-analyst-analysis-workspace.md)).
+* **Опциональные MCP:** `memory`, `sequential-thinking`, `fetch`, `context7` и read-only DB MCP (`mcp__postgres__*`, `mcp__clickhouse__*` — только `SELECT` и интроспекция схемы); при отсутствии любого из них анализ продолжается в markdown без ошибок.
+* **Документация плагина:** [`plugins/analyst/README.md`](plugins/analyst/README.md) — модель, скиллы, артефакты, барьер записи и graceful degradation.
+
 ---
 
 ## Обслуживание и развитие `ai-hub`
@@ -306,6 +366,7 @@ env_allowlist:
 * Локальные плагины из `./plugins/` подключаются через `.claude/settings.json` (`extraKnownMarketplaces` с `"path": "."` и `enabledPlugins`).
 * Запускайте `claude` из корня репозитория: относительный путь маркетплейса резолвится от `cwd`.
 * В `.claude/agents/` живут только мета-агенты маркетплейса (`plugin-reviewer`); плагинные роли (`architect`, `coder`, `tester`, `reviewer`, `security-reviewer`) не дублируются.
-* `.ai-workspace/` и `.worktrees/` исключены из Git.
+* Плагины dogfooding в `.claude/settings.json` (`enabledPlugins`): `core-workflow`, `go-stack`, `time-tracking`, `context7`, `memory`, `sequential-thinking`, `fetch`, `analyst`. Новые компоненты репозитория проверяются ими до коммита.
+* `.ai-workspace/` и `.worktrees/` исключены из Git, кроме версионируемого графа знаний `.ai-workspace/memory/knowledge-graph.jsonl` (см. [ADR 0006](docs/adr/0006-knowledge-graph-memory-contract.md)); остальное содержимое рабочего пространства остаётся в `.gitignore`.
 * Для `claude -p` в свежем клоне примите trust или используйте `--plugin-dir ./plugins` / `CLAUDE_CODE_PLUGIN_DIRS`; при необходимости — `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`.
 * Стандарты Go-оркестратора — `.claude/rules/orchestrator.md` (path-scoped правило для `orchestrator/**`).
