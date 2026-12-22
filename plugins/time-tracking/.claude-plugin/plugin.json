@@ -1,7 +1,7 @@
 {
   "name": "time-tracking",
-  "version": "1.4.0",
-  "description": "Автоматический учет чистых рабочих интервалов по задачам (work_intervals) и аналитика спринтов",
+  "version": "1.5.2",
+  "description": "Учёт чистых рабочих интервалов по задачам (work_intervals) с heartbeat активности, отсечением простоя, закрытием на SessionEnd и аналитикой спринтов",
   "author": {
     "name": "Core Team"
   }

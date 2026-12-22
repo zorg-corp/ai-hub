@@ -13,7 +13,8 @@
     {
       "name": "time-tracking",
       "source": "./plugins/time-tracking",
-      "description": "Автоматический учет чистых рабочих интервалов и аналитика спринтов"
+      "description": "Автоматический учет чистых рабочих интервалов и аналитика спринтов",
+      "version": "1.5.1"
     },
     {
       "name": "symfony-ddd",
