@@ -108,6 +108,99 @@ func TestAnalystFinishSkillReferencesSummaryAndHandoff(t *testing.T) {
 	})
 }
 
+func TestAnalystFinishSkillForbidsDirectCreateTaskSuggestion(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "finish")
+	lower := strings.ToLower(body)
+	if !strings.Contains(lower, "запрещено предлагать прямой вызов `/core-workflow:create-task`") {
+		t.Errorf("finish skill does not forbid suggesting direct /core-workflow:create-task")
+	}
+	if !strings.Contains(lower, "при переходе в разработку всегда используется `/analyst:to-task`") {
+		t.Errorf("finish skill does not require /analyst:to-task for the development handoff")
+	}
+	assertNoDirectCreateTaskSuggestion(t, "finish", body)
+}
+
+func assertNoDirectCreateTaskSuggestion(t *testing.T, name string, body string) {
+	t.Helper()
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.Contains(line, "/core-workflow:create-task") {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "запрещено") || strings.Contains(lower, "не предлагай") || strings.Contains(lower, "не рекомендуй") {
+			continue
+		}
+		t.Errorf("%s skill suggests direct /core-workflow:create-task: %q", name, strings.TrimSpace(line))
+	}
+}
+
+func TestAnalystFinishSkillOffersNextStepMenu(t *testing.T) {
+	t.Parallel()
+	metadata, body := readAnalystSkill(t, "finish")
+	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
+		t.Errorf("finish must not declare the Skill tool: chains are shown as copyable commands, got %q", tools)
+	}
+	assertAnalystSkillContains(t, "finish", body, []string{
+		"askuserquestion",
+		"продублируй полный список обычным текстом",
+		"/analyst:memory-sync` → `/analyst:to-task",
+		"/analyst:impact-analysis` → `/analyst:to-task",
+		"/analyst:archive",
+		"(recommended)",
+		"пайплайн дискуссии",
+		"утверждения плана",
+	})
+}
+
+func TestAnalystDiscussSkillOffersSessionControlAndHandoffMenus(t *testing.T) {
+	t.Parallel()
+	metadata, body := readAnalystSkill(t, "discuss")
+	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
+		t.Errorf("discuss must not declare the Skill tool: chains are shown as copyable commands, got %q", tools)
+	}
+	assertAnalystSkillContains(t, "discuss", body, []string{
+		"продолжить обсуждение по вопросам выше",
+		"(recommended — если остались критичные развилки)",
+		"/analyst:impact-analysis",
+		"/analyst:hypothesis",
+		"/analyst:finish",
+		"не предлагай",
+		"/analyst:memory-sync` → `/analyst:to-task",
+		"/analyst:archive",
+		"пайплайн дискуссии",
+	})
+}
+
+func TestAnalystDiscussSkillForbidsDirectCreateTaskSuggestion(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "discuss")
+	lower := strings.ToLower(body)
+	if !strings.Contains(lower, "прямой вызов `/core-workflow:create-task` не предлагай") {
+		t.Errorf("discuss skill does not forbid suggesting direct /core-workflow:create-task")
+	}
+	if !strings.Contains(lower, "при переходе в разработку всегда используется `/analyst:to-task`") {
+		t.Errorf("discuss skill does not require /analyst:to-task for the development handoff")
+	}
+	assertNoDirectCreateTaskSuggestion(t, "discuss", body)
+}
+
+func TestAnalystResumeSkillOffersSessionControlMenu(t *testing.T) {
+	t.Parallel()
+	metadata, body := readAnalystSkill(t, "resume")
+	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
+		t.Errorf("resume must not declare the Skill tool: commands are shown for manual runs, got %q", tools)
+	}
+	assertAnalystSkillContains(t, "resume", body, []string{
+		"продолжить обсуждение по вопросам выше",
+		"/analyst:impact-analysis",
+		"/analyst:hypothesis",
+		"/analyst:finish",
+		"askuserquestion",
+		"(recommended)",
+	})
+}
+
 func TestAnalystResumeSkillRestoresActiveSession(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "resume")
