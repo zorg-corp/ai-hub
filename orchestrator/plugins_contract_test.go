@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,71 @@ func TestWorkspacePathsDeclaresAnalysisPathsAndStatuses(t *testing.T) {
 	}
 }
 
+func TestWorkspacePathsDeclaresSessionPointer(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	skill := readDocFile(t, filepath.Join(root, "plugins", "core-workflow", "skills", "workspace-paths", "SKILL.md"))
+	section := extractDocumentSection(t, skill, "### Указатель текущей сессии и владение артефактами сессии", "### Правило исходных постановок")
+
+	for _, token := range []string{".ai-workspace/analysis/state.json", "`current_session`", "`updated_at`"} {
+		if !strings.Contains(section, token) {
+			t.Errorf("session pointer section does not declare %q", token)
+		}
+	}
+
+	resolveLine := documentLineContaining(t, section, "Порядок резолва")
+	previous := -1
+	for _, token := range []string{"`current_session`", "`active`", "`AskUserQuestion`", "`discuss`"} {
+		index := strings.Index(resolveLine, token)
+		if index < 0 {
+			t.Errorf("session resolve order does not mention %q", token)
+			continue
+		}
+		if index <= previous {
+			t.Errorf("session resolve order places %q before the previous step", token)
+		}
+		previous = index
+	}
+
+	for _, updatingSkill := range []string{"`discuss`", "`finish`", "`resume`", "`impact-analysis`", "`to-task`"} {
+		if !strings.Contains(section, updatingSkill) {
+			t.Errorf("session pointer section does not list updating skill %q", updatingSkill)
+		}
+	}
+	if !strings.Contains(section, "`status` только читает") {
+		t.Error("session pointer section does not declare status as read-only")
+	}
+}
+
+func TestWorkspacePathsDeclaresSummaryOwnership(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	skill := readDocFile(t, filepath.Join(root, "plugins", "core-workflow", "skills", "workspace-paths", "SKILL.md"))
+	section := extractDocumentSection(t, skill, "### Указатель текущей сессии и владение артефактами сессии", "### Правило исходных постановок")
+
+	for _, token := range []string{"`summary.md`", "главный контекст", "субагент `analyst:analyst`"} {
+		if !strings.Contains(section, token) {
+			t.Errorf("summary ownership section does not declare %q", token)
+		}
+	}
+	for _, artifact := range []string{"`prompt.md`", "`notes.md`", "`impact.md`"} {
+		if !strings.Contains(section, artifact) {
+			t.Errorf("summary ownership section does not list subagent artifact %q", artifact)
+		}
+	}
+}
+
+func documentLineContaining(t *testing.T, document string, marker string) string {
+	t.Helper()
+	for _, line := range strings.Split(document, "\n") {
+		if strings.Contains(line, marker) {
+			return line
+		}
+	}
+	t.Fatalf("document is missing line containing %q", marker)
+	return ""
+}
+
 func TestCoreWorkflowDeclaresAnalysisPathsOnlyInWorkspacePaths(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
@@ -58,6 +124,7 @@ func TestCoreWorkflowDeclaresAnalysisPathsOnlyInWorkspacePaths(t *testing.T) {
 		"analysis/sessions",
 		"analysis/hypotheses",
 		"analysis/drafts",
+		"analysis/state.json",
 		"memory/knowledge-graph.jsonl",
 		"archive/analysis",
 	}
@@ -175,6 +242,72 @@ func readPluginManifestVersion(t *testing.T, path string) string {
 		t.Fatalf("parse %s: %v", path, err)
 	}
 	return manifest.Version
+}
+
+func TestAnalystAndCoreWorkflowReleaseVersionsMatchAndAdvance(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	cases := []struct {
+		plugin   string
+		previous string
+	}{
+		{plugin: "analyst", previous: "1.2.3"},
+		{plugin: "core-workflow", previous: "1.13.3"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.plugin, func(t *testing.T) {
+			t.Parallel()
+			claudeVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", tc.plugin, ".claude-plugin", "plugin.json"))
+			cursorVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", tc.plugin, ".cursor-plugin", "plugin.json"))
+			if claudeVersion == "" || cursorVersion == "" {
+				t.Fatalf("%s manifests declare empty versions: claude=%q cursor=%q", tc.plugin, claudeVersion, cursorVersion)
+			}
+			if claudeVersion != cursorVersion {
+				t.Errorf("%s versions differ: claude=%q cursor=%q", tc.plugin, claudeVersion, cursorVersion)
+			}
+			if compareVersions(t, claudeVersion, tc.previous) <= 0 {
+				t.Errorf("%s version %q is not above the previous %q", tc.plugin, claudeVersion, tc.previous)
+			}
+		})
+	}
+}
+
+func compareVersions(t *testing.T, left string, right string) int {
+	t.Helper()
+	leftParts := versionParts(t, left)
+	rightParts := versionParts(t, right)
+	for index := 0; index < len(leftParts) || index < len(rightParts); index++ {
+		leftPart := 0
+		if index < len(leftParts) {
+			leftPart = leftParts[index]
+		}
+		rightPart := 0
+		if index < len(rightParts) {
+			rightPart = rightParts[index]
+		}
+		if leftPart != rightPart {
+			if leftPart > rightPart {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
+}
+
+func versionParts(t *testing.T, version string) []int {
+	t.Helper()
+	rawParts := strings.Split(strings.TrimPrefix(version, "v"), ".")
+	parts := make([]int, 0, len(rawParts))
+	for _, rawPart := range rawParts {
+		part, err := strconv.Atoi(rawPart)
+		if err != nil {
+			t.Fatalf("parse version %q: %v", version, err)
+		}
+		parts = append(parts, part)
+	}
+	return parts
 }
 
 func TestMemoryMCPConfigDeclaresStdioServer(t *testing.T) {

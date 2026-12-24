@@ -93,7 +93,10 @@ func TestAnalystHypothesisSkillNumbersAndScoresHypotheses(t *testing.T) {
 func TestAnalystToTaskSkillDraftsAndEmitsCreateTaskCommand(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "to-task")
-	assertAnalystSkillOrchestrator(t, "to-task", metadata)
+	assertAnalystSkillOrchestratorTools(t, "to-task", metadata, "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill")
+	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "mcp__") {
+		t.Errorf("to-task declares direct MCP tools: %q", tools)
+	}
 	assertAnalystSkillContains(t, "to-task", body, []string{
 		"каталоге черновиков по core-workflow:workspace-paths",
 		"шаблону draft.md",
@@ -103,10 +106,23 @@ func TestAnalystToTaskSkillDraftsAndEmitsCreateTaskCommand(t *testing.T) {
 		"status гипотезы в in_sprint",
 		"Не создавай файл постановки",
 		"файлы задач не пиши",
-		"create-task не вызывай",
+		"--no-create-task",
+		"askuserquestion",
+		"инструмент `Skill`",
+		"fallback",
+		"резолв",
+		"автоинкремент",
+		"summary.md",
+		"главном контексте",
+		"повторным запуском",
 		"/core-workflow:create-task --sprint=<sprint-id> @<путь черновика>",
 		"statement_ref заполняется повторным запуском",
 	})
+	for _, forbidden := range []string{"create-task не вызывай", "не запускай `create-task` сам"} {
+		if strings.Contains(strings.ToLower(body), strings.ToLower(forbidden)) {
+			t.Errorf("to-task skill still forbids calling create-task (%q), but the handoff must autostart it", forbidden)
+		}
+	}
 
 	template := loadAnalystTemplateMetadata(t, "draft.md")
 	for _, key := range []string{"status", "target_sprint", "statement_ref"} {
@@ -120,7 +136,7 @@ func TestAnalystToTaskSkillDraftsAndEmitsCreateTaskCommand(t *testing.T) {
 func TestAnalystArchiveSkillTransfersArtifactsOutOfAnalysis(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "archive")
-	assertAnalystSkillOrchestratorTools(t, "archive", metadata, "Agent, Bash")
+	assertAnalystSkillOrchestratorTools(t, "archive", metadata, "Agent, Bash, Read, Glob, Edit")
 	assertAnalystSkillContains(t, "archive", body, []string{
 		"автономный архив аналитики по справочнику `core-workflow:workspace-paths`",
 		"сессия и черновик — после сводки",
@@ -128,6 +144,9 @@ func TestAnalystArchiveSkillTransfersArtifactsOutOfAnalysis(t *testing.T) {
 		"Артефакт с непустым target_sprint пропускай",
 		"с сохранением его имени и относительного расположения",
 		"замени только status на archived",
+		"смену статуса `summary.md` на `archived`",
+		"выполняет главный контекст",
+		"валидированному пути существующей сессии",
 	})
 
 	lower := strings.ToLower(body)

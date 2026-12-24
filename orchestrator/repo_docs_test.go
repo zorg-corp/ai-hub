@@ -68,6 +68,80 @@ func TestDocsIndexReferencesKnowledgeGraphAndAnalystADRs(t *testing.T) {
 	}
 }
 
+func TestAnalystADRDocumentsSummaryOwnershipAndCreateTaskInvocation(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	adr := readDocFile(t, filepath.Join(root, "docs", "adr", "0007-analyst-analysis-workspace.md"))
+	decision := extractDocumentSection(t, adr, "## Решение (Decision)", "## Альтернативы (Considered Options)")
+
+	tokens := []string{
+		"`summary.md`",
+		"главный контекст",
+		"строго валидированному пути",
+		"дословно",
+		"не создаёт, не изменяет и не удаляет `summary.md`",
+		"Модельная инвокация `create-task`",
+		"инструмент `Skill`",
+		"`--no-create-task`",
+	}
+	for _, token := range tokens {
+		if !strings.Contains(decision, token) {
+			t.Errorf("ADR 0007 decision does not declare %q", token)
+		}
+	}
+}
+
+func TestAnalystDocumentationDescribesFinishCurrentSessionAndAutostart(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	cases := []struct {
+		name       string
+		path       string
+		session    string
+		extraToken string
+	}{
+		{name: "root-readme", path: filepath.Join(root, "README.md"), session: "текущей сессии", extraToken: "отключает автозапуск"},
+		{name: "analyst-readme", path: filepath.Join(root, "plugins", "analyst", "README.md"), session: "Текущая сессия", extraToken: "автозапуск"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			document := readDocFile(t, tc.path)
+			for _, token := range []string{"/analyst:finish", tc.session, tc.extraToken, "`Skill`", "`--no-create-task`"} {
+				if !strings.Contains(document, token) {
+					t.Errorf("%s does not document %q", tc.path, token)
+				}
+			}
+		})
+	}
+}
+
+func TestDocsIndexDescribesUpdatedAnalystADR(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	docsDir := filepath.Join(root, "docs")
+	index := readDocFile(t, filepath.Join(docsDir, "index.md"))
+	line := documentLineContaining(t, index, "[0007 —")
+
+	if !strings.Contains(line, "(adr/0007-analyst-analysis-workspace.md)") {
+		t.Errorf("docs/index.md ADR 0007 entry does not link to the ADR: %s", line)
+	}
+	for _, token := range []string{"текущей сессии", "`summary.md`", "`/analyst:finish`", "модельная инвокация `create-task`"} {
+		if !strings.Contains(line, token) {
+			t.Errorf("docs/index.md ADR 0007 entry does not describe %q: %s", token, line)
+		}
+	}
+	info, err := os.Stat(filepath.Join(docsDir, "adr", "0007-analyst-analysis-workspace.md"))
+	if err != nil {
+		t.Errorf("docs/index.md ADR 0007 link does not resolve: %v", err)
+		return
+	}
+	if info.IsDir() {
+		t.Error("docs/index.md ADR 0007 link points to a directory")
+	}
+}
+
 func TestAgentsDocumentGitExceptionAndMCPAutonomy(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))

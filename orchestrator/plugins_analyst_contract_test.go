@@ -95,6 +95,57 @@ func TestAnalystAgentBodyRestrictsWriteBarrier(t *testing.T) {
 	}
 }
 
+func TestAnalystAgentBodyReturnsSessionSummaryToMainContext(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "agents", "analyst.md")
+	_, body := splitAnalystFrontmatter(t, path)
+	section := strings.ToLower(extractDocumentSection(t, body, "## Владение итоговым отчётом сессии", "## Указатель текущей сессии"))
+
+	for _, token := range []string{
+		"`summary.md`",
+		"не создаёт",
+		"не изменяет",
+		"не удаляет",
+		"главному контексту",
+		"полным текстом",
+		"материализацию",
+	} {
+		if !strings.Contains(section, token) {
+			t.Errorf("%s summary ownership section does not declare %q", path, token)
+		}
+	}
+	if strings.Contains(section, "субагент пишет `summary.md`") {
+		t.Errorf("%s still lets the subagent write summary.md", path)
+	}
+}
+
+func TestAnalystAgentBodyDeclaresSessionPointerUpdates(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "agents", "analyst.md")
+	_, body := splitAnalystFrontmatter(t, path)
+	section := strings.ToLower(extractDocumentSection(t, body, "## Указатель текущей сессии", "## Инструменты"))
+
+	for _, token := range []string{
+		"обновляй указатель текущей сессии",
+		"core-workflow:workspace-paths",
+		"`discuss`",
+		"`finish`",
+		"`resume`",
+		"`impact-analysis`",
+		"`to-task`",
+		"`status` указатель только читает и не изменяет",
+	} {
+		if !strings.Contains(section, token) {
+			t.Errorf("%s session pointer section does not declare %q", path, token)
+		}
+	}
+	for _, duplicated := range []string{".ai-workspace/", "`current_session`", "`updated_at`"} {
+		if strings.Contains(section, duplicated) {
+			t.Errorf("%s session pointer section duplicates %q outside core-workflow:workspace-paths", path, duplicated)
+		}
+	}
+}
+
 func TestAnalystTemplatesDeclareRequiredFrontmatter(t *testing.T) {
 	t.Parallel()
 	templatesDir := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "templates")
@@ -171,10 +222,14 @@ func TestAnalystReadmeDocumentsRoleSkillsArtifactsAndMCP(t *testing.T) {
 			t.Errorf("%s does not describe analyst role outside the pipeline (%q)", path, role)
 		}
 	}
-	for _, skill := range []string{"/analyst:discuss", "/analyst:hypothesis", "/analyst:impact-analysis", "/analyst:to-task"} {
+	for _, skill := range []string{"/analyst:discuss", "/analyst:finish", "/analyst:hypothesis", "/analyst:impact-analysis", "/analyst:to-task"} {
 		if !strings.Contains(lower, skill) {
 			t.Errorf("%s does not document skill %q", path, skill)
 		}
+	}
+	skillsSection := strings.ToLower(extractDocumentSection(t, readme, "## Скиллы", "## Артефакты"))
+	if !strings.Contains(skillsSection, "/analyst:finish") {
+		t.Errorf("%s skills section does not document /analyst:finish", path)
 	}
 	for _, artifact := range []string{"сесси", "гипотез", "черновик", "core-workflow:workspace-paths"} {
 		if !strings.Contains(lower, artifact) {

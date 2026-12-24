@@ -27,6 +27,7 @@ user-invocable: false
 * **Файлы обратной связи цикла планирования (в `.gitignore`):** `.ai-workspace/plan/<sprint-id>/<statement-id>/feedback-<NNNN>.json`
 * **Сводный отчет активного спринта (в `.gitignore`):** `.ai-workspace/reports/<sprint-id>/sprint-report.md`
 * **Сессии анализа (в `.gitignore`):** `.ai-workspace/analysis/sessions/<YYYY-MM-DD>-<slug>/` — `prompt.md` (неизменяемый дословный промт пользователя), `notes.md`, `summary.md` и опциональный `impact.md`
+* **Указатель текущей сессии (в `.gitignore`):** `.ai-workspace/analysis/state.json` — структура `{"current_session": "<YYYY-MM-DD>-<slug>", "updated_at": "<ISO 8601>"}`
 * **Реестр гипотез (в `.gitignore`):** `.ai-workspace/analysis/hypotheses/H-<NNNN>-<slug>.md`
 * **Черновики постановок (в `.gitignore`):** `.ai-workspace/analysis/drafts/<NNNN>-<slug>.md`
 * **Граф знаний (в Git):** `.ai-workspace/memory/knowledge-graph.jsonl`
@@ -52,6 +53,13 @@ user-invocable: false
 * **Гипотеза** (`analysis/hypotheses/H-<NNNN>-<slug>.md`): `draft | validating | accepted | rejected | in_sprint | archived`.
 * Обязательные YAML-поля артефактов анализа — `target_sprint` и `statement_ref`; их заполняет владелец артефакта (плагин `analyst` или агент, создавший артефакт) при передаче в спринт.
 * Артефакт без `target_sprint` архивируется автономно, артефакт с `target_sprint: <sprint-id>` — вместе со спринтом (см. п. 2).
+
+### Указатель текущей сессии и владение артефактами сессии (`analysis/`)
+* **Указатель текущей сессии** — `.ai-workspace/analysis/state.json` со структурой `{"current_session": "<YYYY-MM-DD>-<slug>", "updated_at": "<ISO 8601>"}`: `current_session` — идентификатор последней сессии, с которой работал пользователь, `updated_at` — время последнего обновления указателя.
+* **Кто обновляет:** указатель пишут все сессионные скиллы `analyst` — `discuss` (start/continue/finish), `finish`, `resume`, `impact-analysis` (при работе с сессией) и `to-task` (при работе с сессией) — через субагента; `status` только читает указатель и остаётся read-only.
+* **Порядок резолва сессии без явного `--session`:** указатель (`current_session`, если сессия существует) → единственная сессия в статусе `active` → меню выбора `AskUserQuestion` (если активных сессий несколько и указатель не задан) → подсказка начать `discuss`.
+* **Владение артефактами сессии:** `summary.md` создаёт и точечно правит (переходы `summarized` → `handed_off` → `archived`) главный контекст скилла по валидированному пути существующей сессии (путь проверяется по `Read`/`Glob` и обязан указывать ровно на каталог сессии в корне анализа, содержимое переносится дословно из ответа субагента); все остальные артефакты — `prompt.md`, `notes.md`, `impact.md`, гипотезы, черновики и указатель текущей сессии — пишет субагент `analyst:analyst`.
+* Путь указателя текущей сессии объявлен только в этом справочнике и не дублируется в других документах плагина; прочие скиллы ссылаются на этот раздел.
 
 ### Правило исходных постановок (`statements/`)
 * Каждая постановка сохраняется отдельным файлом с порядковым номером `<NNNN>`: в новом спринте — `0001`, при добавлении следующей постановки — `0002` и далее.

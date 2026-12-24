@@ -51,7 +51,16 @@ func assertAnalystSkillContains(t *testing.T, name string, body string, tokens [
 func TestAnalystDiscussSkillCreatesSessionArtifacts(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "discuss")
-	assertAnalystSkillOrchestrator(t, "discuss", metadata)
+	wantTools := "Agent, AskUserQuestion, Read, Glob, Write, Edit"
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != wantTools {
+		t.Errorf("discuss allowed-tools = %q, want %q", got, wantTools)
+	}
+	if value, ok := metadata["disable-model-invocation"]; ok {
+		t.Errorf("discuss must stay model-invocable, but declares disable-model-invocation: %v", value)
+	}
+	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "mcp__") {
+		t.Errorf("discuss declares direct MCP tools: %q", tools)
+	}
 	assertAnalystSkillContains(t, "discuss", body, []string{
 		"analyst:analyst",
 		"ровно один раз",
@@ -67,13 +76,47 @@ func TestAnalystDiscussSkillCreatesSessionArtifacts(t *testing.T) {
 		"sequential-thinking",
 		"/analyst:memory-sync",
 		"дословн",
+		"askuserquestion",
+		"(recommended)",
+		"--finish",
+		"подхвати текущую сессию",
+		"главном контексте",
+		"материализац",
+		"валидир",
+	})
+}
+
+func TestAnalystFinishSkillDeclaresOrchestratorTools(t *testing.T) {
+	t.Parallel()
+	metadata, _ := readAnalystSkill(t, "finish")
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion, Read, Glob, Write, Edit" {
+		t.Errorf("finish allowed-tools = %q, want %q", got, "Agent, AskUserQuestion, Read, Glob, Write, Edit")
+	}
+	if metadata["disable-model-invocation"] != true {
+		t.Errorf("finish must set disable-model-invocation: true, got %v", metadata["disable-model-invocation"])
+	}
+}
+
+func TestAnalystFinishSkillReferencesSummaryAndHandoff(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "finish")
+	assertAnalystSkillContains(t, "finish", body, []string{
+		"--session",
+		"summary.md",
+		"/analyst:memory-sync",
+		"/analyst:to-task",
 	})
 }
 
 func TestAnalystResumeSkillRestoresActiveSession(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "resume")
-	assertAnalystSkillOrchestrator(t, "resume", metadata)
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion" {
+		t.Errorf("resume allowed-tools = %q, want %q", got, "Agent, AskUserQuestion")
+	}
+	if metadata["disable-model-invocation"] != true {
+		t.Errorf("resume must set disable-model-invocation: true, got %v", metadata["disable-model-invocation"])
+	}
 	assertAnalystSkillContains(t, "resume", body, []string{
 		"analyst:analyst",
 		"status active",
@@ -84,13 +127,18 @@ func TestAnalystResumeSkillRestoresActiveSession(t *testing.T) {
 		"open_nodes",
 		"выбор пользователя",
 		"не ищи сессии",
+		"askuserquestion",
+		"текущую сессию",
 	})
 }
 
 func TestAnalystImpactAnalysisDefaultsToSessionArtifact(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "impact-analysis")
-	assertAnalystSkillOrchestrator(t, "impact-analysis", metadata)
+	assertAnalystSkillOrchestratorTools(t, "impact-analysis", metadata, "Agent, AskUserQuestion")
+	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "mcp__") {
+		t.Errorf("impact-analysis declares direct MCP tools: %q", tools)
+	}
 	assertAnalystSkillContains(t, "impact-analysis", body, []string{
 		"analyst:analyst",
 		"impact.md",
@@ -104,6 +152,11 @@ func TestAnalystImpactAnalysisDefaultsToSessionArtifact(t *testing.T) {
 		"read-only db mcp",
 		"search_nodes",
 		"open_nodes",
+		"askuserquestion",
+		"(recommended)",
+		"текущую сессию",
+		"указател",
+		"повторным запуском",
 	})
 }
 
@@ -124,6 +177,9 @@ func TestAnalystStatusSkillIsReadOnly(t *testing.T) {
 		"не изменяет файлы",
 		"набор инструментов ограничен `read` и `glob`",
 		"mcp-инструменты не вызываются",
+		"указатель",
+		"только читай",
+		"read-only",
 	})
 }
 
