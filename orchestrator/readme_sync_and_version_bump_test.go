@@ -201,6 +201,26 @@ func TestSprintReportResolvesNote04AndKeepsNote09AsTechDebt(t *testing.T) {
 	})
 }
 
+func TestReadmesDescribeArchiveSummaryWriterContract(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	readme := readDocFile(t, filepath.Join(root, "README.md"))
+	line := documentLineContaining(t, readme, "`/core-workflow:archive-sprint [sprint-id]`")
+
+	for _, token := range []string{
+		"субагент `architect`",
+		"`SUMMARY_BEGIN`/`SUMMARY_END`",
+		"главный контекст",
+		"`Write`",
+		"archive/YYYY-MM_<sprint-id>/",
+		"останавливается без переноса артефактов",
+	} {
+		if !strings.Contains(line, token) {
+			t.Errorf("README archive-sprint description does not mention %q: %s", token, strings.TrimSpace(line))
+		}
+	}
+}
+
 func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
@@ -208,7 +228,7 @@ func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 		plugin  string
 		version string
 	}{
-		{plugin: "core-workflow", version: "1.16.0"},
+		{plugin: "core-workflow", version: "1.18.0"},
 		{plugin: "analyst", version: "1.6.0"},
 	}
 	for _, tc := range cases {

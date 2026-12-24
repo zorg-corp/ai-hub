@@ -59,6 +59,8 @@ func TestRunSprintStepTwoSummaryPrecedesMenuAndSurvivesStopPoints(t *testing.T) 
 	assertRunSprintContains(t, "Шаг 2", stepTwo, []string{
 		"Сводка прогона печатается всегда и строго до меню",
 		"независимо от того, закрыт спринт полностью или прогон остановлен на точке 1.2/1.4",
+		"Открытые некритические замечания `NOTE-XX`",
+		"не включают эскалацию и не блокируют архивацию",
 		"**Обязательное меню «после спринта»** показывается только после сводки пункта 2",
 		"после выбора «Завершить прогон» управление переходит в этот шаг",
 		"Шаг 2 (сводка и меню «после спринта») всё равно выводится",
@@ -90,9 +92,9 @@ func TestRunSprintMenuVariantsAndRecommendationFollowQueueState(t *testing.T) {
 		variant string
 		tokens  []string
 	}{
-		{variant: "`Отправить разбор аналитику`", tokens: []string{"`blocked`", "`NOTE-XX`", "`open`"}},
-		{variant: "`Запустить run-sprint/run-task`", tokens: []string{"`pending`", "`in_progress`", "`review`"}},
-		{variant: "`Архивировать спринт`", tokens: []string{"очередь чистая", "`pending`/`in_progress`/`review`/`blocked`", "`open` `NOTE-XX`"}},
+		{variant: "`Отправить разбор аналитику`", tokens: []string{"`blocked`"}},
+		{variant: "`Запустить run-sprint/run-task`", tokens: []string{"`pending`", "`in_progress`", "`review`", "нет задач в `blocked`"}},
+		{variant: "`Архивировать спринт`", tokens: []string{"`pending`/`in_progress`/`review`/`blocked`", "`NOTE-XX`"}},
 		{variant: "`Завершить`", tokens: []string{"всегда"}},
 	}
 	for _, tc := range cases {
@@ -100,17 +102,68 @@ func TestRunSprintMenuVariantsAndRecommendationFollowQueueState(t *testing.T) {
 		assertRunSprintContains(t, "вариант "+tc.variant, line, tc.tokens)
 	}
 
+	escalation := documentLineContaining(t, composition, "`Отправить разбор аналитику` |")
+	if strings.Contains(escalation, "NOTE-XX") {
+		t.Errorf("run-sprint escalation variant must not depend on NOTE-XX: %s", strings.TrimSpace(escalation))
+	}
+	archive := documentLineContaining(t, composition, "`Архивировать спринт` |")
+	if !strings.Contains(archive, "`NOTE-XX`") {
+		t.Errorf("run-sprint archive variant must stay visible with open NOTE-XX: %s", strings.TrimSpace(archive))
+	}
+
 	recommendation := extractDocumentSection(t, skill, "Пометка `(Recommended)`", "### 2. Меню и текстовый дубль")
 	assertRunSprintContains(t, "рекомендация", recommendation, []string{"по первому выполнившемуся условию"})
 	assertRunSprintOrder(t, "рекомендация", recommendation, []string{
 		"`Отправить разбор аналитику (Recommended)`",
-		"`Запустить run-sprint/run-task (Recommended)`",
 		"`Архивировать спринт (Recommended)`",
+		"`Запустить run-sprint/run-task (Recommended)`",
 	})
 	if strings.Contains(recommendation, "`Завершить (Recommended)`") || strings.Contains(recommendation, "`Завершить прогон (Recommended)`") {
 		t.Error("run-sprint recommendation marks the unconditional option as (Recommended)")
 	}
 	assertRunSprintContains(t, "рекомендация", recommendation, []string{"Безусловный вариант `(Recommended)` не получает"})
+}
+
+func TestRunSprintCleanQueueTransitionsToStepTwo(t *testing.T) {
+	t.Parallel()
+	skill := readRunSprintSkill(t)
+
+	stepZero := extractDocumentSection(t, skill, "## Шаг 0: Инициализация и выбор спринта", "## Шаг 1: Цикл выполнения очереди спринта")
+	assertRunSprintContains(t, "Шаг 0 чистая очередь", documentLineContaining(t, stepZero, "все задачи в `done`"), []string{
+		"не завершай работу",
+		"переходи к Шагу 2",
+		"сводка прогона",
+		"меню «после спринта»",
+	})
+	assertRunSprintContains(t, "Шаг 0 пустая очередь", documentLineContaining(t, stepZero, "директория задач пуста"), []string{
+		"заверши работу",
+	})
+	assertRunSprintContains(t, "Шаг 0 очередь из blocked", documentLineContaining(t, stepZero, "но есть задачи в `blocked`"), []string{
+		"не завершай работу",
+		"переходи к Шагу 2",
+		"меню «после спринта»",
+		"эскалацией разбора",
+	})
+	assertRunSprintContains(t, "Шаг 0 без активного спринта", documentLineContaining(t, stepZero, "активных спринтов нет"), []string{
+		"заверши работу",
+	})
+}
+
+func TestRunSprintEscalationRepeatsMenuWithoutEscalationSlot(t *testing.T) {
+	t.Parallel()
+	skill := readRunSprintSkill(t)
+
+	actions := extractDocumentSection(t, skill, "### 3. Действия по выбору", "### 4. Запрет изменений при эскалации")
+	escalation := documentLineContaining(t, actions, "повторно выведи меню через `AskUserQuestion`")
+	assertRunSprintContains(t, "повторное меню после эскалации", escalation, []string{
+		"без слота эскалации",
+		"«Архивировать спринт» и безусловный вариант",
+		"«Завершить прогон» на точках 1.2/1.4 и «Завершить» на точке `после спринта`",
+		"Fallback без `AskUserQuestion` — тот же набор вариантов текстом",
+	})
+	if strings.Contains(skill, "единственный оставшийся вариант — Завершить") {
+		t.Error("run-sprint still collapses the menu to a single textual finish variant")
+	}
 }
 
 func TestRunSprintMenuAndTextDuplicateMatchVerbatimInSummaryBeforeMenuOrder(t *testing.T) {

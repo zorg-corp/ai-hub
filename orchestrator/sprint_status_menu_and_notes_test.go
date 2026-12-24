@@ -75,8 +75,8 @@ func TestSprintStatusSkillDeclaresReadOnlyMenuMatchingRunSprint(t *testing.T) {
 	previous := -1
 	for _, token := range []string{
 		"`Отправить разбор аналитику (Recommended)`",
-		"`Запустить run-sprint/run-task (Recommended)`",
 		"`Архивировать спринт (Recommended)`",
+		"`Запустить run-sprint/run-task (Recommended)`",
 	} {
 		index := strings.Index(recommendation, token)
 		if index < 0 {
@@ -97,6 +97,8 @@ func TestSprintStatusSkillDeclaresReadOnlyMenuMatchingRunSprint(t *testing.T) {
 		"Набор вариантов единый с `core-workflow:run-sprint`",
 		"`--no-menu`",
 		"меню выводится только текстом",
+		"повторно выведи меню через `AskUserQuestion`",
+		"при открытых `NOTE-XX`",
 	} {
 		if !strings.Contains(body, token) {
 			t.Errorf("sprint-status does not declare %q", token)

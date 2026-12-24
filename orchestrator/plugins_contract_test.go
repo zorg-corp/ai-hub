@@ -101,6 +101,29 @@ func TestWorkspacePathsDeclaresSummaryOwnership(t *testing.T) {
 	}
 }
 
+func TestWorkspacePathsDeclaresArchiveSummaryOwnership(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	skill := readDocFile(t, filepath.Join(root, "plugins", "core-workflow", "skills", "workspace-paths", "SKILL.md"))
+	section := extractDocumentSection(t, skill, "## 2. Правило работы с архивом", "## 3. Справочник ролей")
+
+	for _, token := range []string{
+		"`summary.md`",
+		"`SUMMARY_BEGIN`/`SUMMARY_END`",
+		"субагент `architect`",
+		"главный контекст `archive-sprint`",
+		"`Write`",
+		"archive/YYYY-MM_<sprint-id>/",
+	} {
+		if !strings.Contains(section, token) {
+			t.Errorf("archive summary ownership does not declare %q", token)
+		}
+	}
+	if !strings.Contains(section, "без записи файла") {
+		t.Error("archive summary ownership does not forbid the subagent from writing the file")
+	}
+}
+
 func documentLineContaining(t *testing.T, document string, marker string) string {
 	t.Helper()
 	for _, line := range strings.Split(document, "\n") {
