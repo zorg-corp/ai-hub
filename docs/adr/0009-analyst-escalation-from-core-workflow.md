@@ -1,7 +1,7 @@
 # 9. Эскалация к аналитику из `core-workflow` через скилл `analyst:consult`
 
 * **Дата:** 2026-12-24
-* **Статус:** Accepted
+* **Статус:** Accepted; amended by 0010, 0011
 * **Затрагиваемые компоненты / модули (`app_id`):** `plugins/core-workflow` (`skills/create-task`, `skills/run-task`, `skills/run-sprint`), `plugins/analyst` (`skills/consult`, `README.md`), `docs/adr/`, `docs/index.md`, `README.md`, `.claude/rules/plugin-authoring.md`, `project-skeleton/AGENTS.md`, `orchestrator/README.md` (только текст)
 
 ## Контекст (Context)

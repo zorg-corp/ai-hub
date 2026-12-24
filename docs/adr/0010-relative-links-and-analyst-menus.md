@@ -1,7 +1,7 @@
 # 10. Относительные ссылки и меню эскалации аналитика
 
 * **Дата:** 2026-12-24
-* **Статус:** Accepted
+* **Статус:** Accepted; amended by 0011, 0012
 * **Затрагиваемые компоненты / модули (`app_id`):** `plugins/analyst` (`skills/consult`), `plugins/core-workflow` (`skills/create-task`, `skills/run-task`, `skills/run-sprint`, `skills/sprint-status`, `skills/workspace-paths`), `.claude/rules/plugin-authoring.md`, `shared-rules/agent-standards.md`, `plugins/*/rules/shared-standards.md`, `AGENTS.md`, `project-skeleton/AGENTS.md`, `docs/adr/`, `docs/index.md`, `README.md`
 
 ## Контекст (Context)

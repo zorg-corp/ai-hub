@@ -228,7 +228,7 @@ func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 		plugin  string
 		version string
 	}{
-		{plugin: "core-workflow", version: "1.18.0"},
+		{plugin: "core-workflow", version: "1.18.1"},
 		{plugin: "analyst", version: "1.6.0"},
 	}
 	for _, tc := range cases {
