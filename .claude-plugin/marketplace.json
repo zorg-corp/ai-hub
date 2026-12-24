@@ -40,7 +40,27 @@
       "name": "context7",
       "source": "./plugins/context7",
       "description": "Интеграция MCP Context7 для получения актуальной документации библиотек, SDK и фреймворков агентами",
-      "version": "1.0.0"
+      "version": "1.0.2"
+    },
+    {
+      "name": "memory",
+      "source": "./plugins/memory",
+      "description": "Автономный MCP Knowledge Graph на базе @modelcontextprotocol/server-memory и правила работы с графом знаний проекта"
+    },
+    {
+      "name": "sequential-thinking",
+      "source": "./plugins/sequential-thinking",
+      "description": "Автономный MCP Sequential Thinking для проработки гипотез, ветвления сценариев и сложных архитектурных аудитов"
+    },
+    {
+      "name": "fetch",
+      "source": "./plugins/fetch",
+      "description": "Автономный MCP Web Fetch для чтения внешних спецификаций, документации API и стандартов"
+    },
+    {
+      "name": "analyst",
+      "source": "./plugins/analyst",
+      "description": "Опциональный слой исследований до постановки задач: обсуждения, гипотезы и анализ влияния с барьером записи"
     }
   ]
 }

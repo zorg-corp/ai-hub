@@ -22,6 +22,7 @@ const (
 	worktreesDir          = ".worktrees"
 	integrationName       = "_integration"
 	lockName              = "git-merge.lock"
+	memoryPath            = ".ai-workspace/memory"
 	lockRetryInterval     = 10 * time.Millisecond
 	defaultCheckTimeout   = 10 * time.Minute
 	defaultCleanupTimeout = 30 * time.Second
@@ -465,6 +466,9 @@ func (queue *Queue) commitTaskChanges(ctx context.Context, path string, sprint m
 	if marker != "" {
 		return fmt.Errorf("%w: %s in %s", ErrOperationInProgress, marker, path)
 	}
+	if err := queue.discardMemoryChanges(ctx, path); err != nil {
+		return err
+	}
 	dirty, err := queue.isDirty(ctx, path)
 	if err != nil {
 		return err
@@ -475,7 +479,7 @@ func (queue *Queue) commitTaskChanges(ctx context.Context, path string, sprint m
 	if !queue.allowLocalCommits {
 		return fmt.Errorf("%w: %s", ErrDirtyWorktree, path)
 	}
-	if _, err := queue.gitIn(path).Run(ctx, "add", "-A"); err != nil {
+	if _, err := queue.gitIn(path).Run(ctx, "add", "-A", "--", ".", ":(exclude)"+memoryPath); err != nil {
 		return fmt.Errorf("merge: stage task changes in %s: %w", path, err)
 	}
 	args := make([]string, 0, 6)
@@ -535,7 +539,64 @@ func (queue *Queue) isDirty(ctx context.Context, dir string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("merge: status %s: %w", dir, err)
 	}
-	return strings.TrimSpace(string(status.Stdout)) != "", nil
+	return hasChangesOutsideMemory(string(status.Stdout)), nil
+}
+
+func (queue *Queue) discardMemoryChanges(ctx context.Context, path string) error {
+	status, err := queue.gitIn(path).Run(ctx, "status", "--porcelain", "--", memoryPath)
+	if err != nil {
+		return fmt.Errorf("merge: inspect memory changes in %s: %w", path, err)
+	}
+	entries := string(status.Stdout)
+	if strings.TrimSpace(entries) == "" {
+		return nil
+	}
+	if _, err := queue.gitIn(path).Run(ctx, "reset", "-q", "HEAD", "--", memoryPath); err != nil {
+		return fmt.Errorf("merge: unstage memory changes in %s: %w", path, err)
+	}
+	if hasTrackedChanges(entries) {
+		if _, err := queue.gitIn(path).Run(ctx, "checkout", "HEAD", "--", memoryPath); err != nil {
+			return fmt.Errorf("merge: reset memory changes in %s: %w", path, err)
+		}
+	}
+	if _, err := queue.gitIn(path).Run(ctx, "clean", "-fd", "--", memoryPath); err != nil {
+		return fmt.Errorf("merge: clean memory paths in %s: %w", path, err)
+	}
+	return nil
+}
+
+func hasChangesOutsideMemory(status string) bool {
+	for _, line := range strings.Split(status, "\n") {
+		if strings.TrimSpace(line) == "" || isMemoryStatusLine(line) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func isMemoryStatusLine(line string) bool {
+	if len(line) < 4 {
+		return false
+	}
+	entry := strings.TrimSpace(strings.Trim(line[3:], `"`))
+	if index := strings.LastIndex(entry, " -> "); index >= 0 {
+		entry = strings.TrimSpace(strings.Trim(entry[index+4:], `"`))
+	}
+	return entry == memoryPath || strings.HasPrefix(entry, memoryPath+"/")
+}
+
+func hasTrackedChanges(status string) bool {
+	for _, line := range strings.Split(status, "\n") {
+		if len(line) < 2 {
+			continue
+		}
+		if line[0] == '?' || line[1] == '?' {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func (queue *Queue) findOperationMarker(ctx context.Context, dir string) (string, error) {

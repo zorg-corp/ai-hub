@@ -42,6 +42,13 @@ disallowedTools: Write, Edit, Agent
    * При добавлении нового стекового плагина с агентом `security-reviewer` он добавлен в `subagentModels` файла `project-skeleton/.claude/settings.json` и в `stack_map` скрипта `bin/init-project.sh`.
    * Все скрипты в `bin/*.sh`, `bin/*.py` и `plugins/*/hooks/*` имеют права на запуск (`+x`).
 
+5. **MCP-плагины (`plugin-authoring.md`, пункт 8):**
+   * В корне плагина присутствует `.mcp.json` с валидным JSON: объект `mcpServers`, каждый сервер — `stdio` (`command` + `args`) или `http` (`url`). Синтаксис подтверждён `./bin/sync-plugins.sh`.
+   * Присутствует `README.md` с предусловиями рантайма (`node`/`npx`, `python`/`uvx` и команды проверки), именами инструментов и описанным fallback/graceful degradation при отсутствии MCP-рантайма.
+   * В `README.md`, `SKILL.md` и конфигах MCP-плагина нет ссылок на `analyst`: плагин подключается автономно.
+   * Версия синхронна в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`, а при изменении MCP-плагина версия увеличена в обоих манифестах.
+   * При изменении пакета или команды запуска зафиксирована фактическая проверка рантайма и версии пакета с датой в `README.md`.
+
 ## Шаг 2: Автоматическая валидация
 1. Запусти из корня репозитория скрипт синхронизации и валидации:
    ```bash

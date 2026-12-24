@@ -87,6 +87,8 @@ New ──(coder)──► Coding ──► Testing ──PASS──► Security
 6. Выполняется `git merge --ff-only` в integration-worktree; затем task-worktree удаляется, а ветка задачи удаляется только при `keep_task_branches: false` и только если она полностью слита в ветку спринта.
 7. Ошибки инфраструктуры, отмена контекста и провал `ff-only` переводят задачу в `blocked`, но integration-worktree в этих случаях гарантированно сбрасывается. Ошибка очистки после успешного слияния не меняет исход `merged`, а попадает в `reason`.
 
+`.ai-workspace/memory/**` оркестратор не коммитит и не считает признаком «грязного» worktree: граф знаний исключён из `git add -A` рабочей ветки задачи (pathspec `:(exclude).ai-workspace/memory`) и из `git status --porcelain` dirty-check, поэтому изменённый граф не попадает в коммит задачи и не блокирует merge. Локальные изменения памяти в worktree задачи сбрасываются перед коммитом, чтобы rebase и удаление worktree оставались работоспособными. MCP-сервер памяти наследует `AI_WORKSPACE_ROOT` и пишет граф в основной checkout, а не в worktree задачи; коммит графа выполняет разработчик отдельно от задач (см. [ADR 0006](../docs/adr/0006-knowledge-graph-memory-contract.md)).
+
 ### 3.5 Интерактивный цикл планирования
 
 Отдельный от исполнения Human-in-the-Loop контур (см. [ADR 0003](../docs/adr/0003-orchestrator-interactive-planning.md)):

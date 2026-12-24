@@ -13,6 +13,10 @@ TIME_TRACKING="false"
 LOCAL_MODE="false"
 WITH_CONTEXT7="false"
 WORKTREES="false"
+WITH_ANALYST="false"
+WITH_MEMORY="false"
+WITH_SEQUENTIAL_THINKING="false"
+WITH_FETCH="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -72,6 +76,22 @@ while [[ $# -gt 0 ]]; do
       WITH_CONTEXT7="true"
       shift
       ;;
+    --analyst)
+      WITH_ANALYST="true"
+      shift
+      ;;
+    --memory)
+      WITH_MEMORY="true"
+      shift
+      ;;
+    --sequential-thinking)
+      WITH_SEQUENTIAL_THINKING="true"
+      shift
+      ;;
+    --fetch)
+      WITH_FETCH="true"
+      shift
+      ;;
     --local)
       LOCAL_MODE="true"
       shift
@@ -81,7 +101,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--context7] [--local] [--worktrees] [--ref=branch]"
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--context7] [--analyst] [--memory] [--sequential-thinking] [--fetch] [--local] [--worktrees] [--ref=branch]"
       exit 0
       ;;
     -*)
@@ -248,6 +268,22 @@ fi
 
 if [[ "$WITH_CONTEXT7" == "true" ]]; then
   PLUGINS="${PLUGINS},context7"
+fi
+
+if [[ "$WITH_ANALYST" == "true" ]]; then
+  PLUGINS="${PLUGINS},analyst"
+fi
+
+if [[ "$WITH_MEMORY" == "true" ]]; then
+  PLUGINS="${PLUGINS},memory"
+fi
+
+if [[ "$WITH_SEQUENTIAL_THINKING" == "true" ]]; then
+  PLUGINS="${PLUGINS},sequential-thinking"
+fi
+
+if [[ "$WITH_FETCH" == "true" ]]; then
+  PLUGINS="${PLUGINS},fetch"
 fi
 
 STACK_LABEL_STR="Не указан"
@@ -444,7 +480,17 @@ done
 
 render_settings
 
-for entry in "${WORKSPACE_DIR}/" ".claude/settings.local.json" ".env" ".env.*" "!.env.example"; do
+if [[ "$WITH_MEMORY" == "true" ]]; then
+  normalize_workspace_ignore "${TARGET_DIR}/.gitignore"
+  mkdir -p "${TARGET_DIR}/${WORKSPACE_DIR}/memory"
+  if [[ ! -e "${TARGET_DIR}/${WORKSPACE_DIR}/memory/knowledge-graph.jsonl" ]]; then
+    : > "${TARGET_DIR}/${WORKSPACE_DIR}/memory/knowledge-graph.jsonl"
+  fi
+else
+  append_gitignore "${TARGET_DIR}/.gitignore" "/${WORKSPACE_DIR}/"
+fi
+
+for entry in ".claude/settings.local.json" ".env" ".env.*" "!.env.example"; do
   append_gitignore "${TARGET_DIR}/.gitignore" "$entry"
 done
 
@@ -454,7 +500,6 @@ fi
 
 install_pre_commit_hook "$TARGET_DIR"
 
-# Update plugins
 if command -v claude >/dev/null 2>&1; then
   (
     cd "$TARGET_DIR"
@@ -496,7 +541,6 @@ if command -v claude >/dev/null 2>&1; then
   )
 fi
 
-# Restore extraKnownMarketplaces after claude plugin install (which resets it).
 render_settings
 
 echo "Initialized ai-hub project in ${TARGET_DIR} (plugins: ${PLUGINS}, local_source: ${LOCAL_MODE}, worktrees: ${WORKTREES})"

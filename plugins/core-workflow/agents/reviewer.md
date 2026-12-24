@@ -1,6 +1,29 @@
 ---
 name: reviewer
 description: Проводит код-ревью изменений на соответствие архитектуре, инвариантам проекта и закрытому списку test_cases.
+disallowedTools:
+  - mcp__memory__create_entities
+  - mcp__memory__add_observations
+  - mcp__memory__create_relations
+  - mcp__memory__delete_entities
+  - mcp__memory__delete_observations
+  - mcp__memory__delete_relations
+  - mcp__memory__read_graph
+  - mcp__memory__search_nodes
+  - mcp__memory__open_nodes
+  - mcp__plugin_memory_memory__create_entities
+  - mcp__plugin_memory_memory__add_observations
+  - mcp__plugin_memory_memory__create_relations
+  - mcp__plugin_memory_memory__delete_entities
+  - mcp__plugin_memory_memory__delete_observations
+  - mcp__plugin_memory_memory__delete_relations
+  - mcp__plugin_memory_memory__read_graph
+  - mcp__plugin_memory_memory__search_nodes
+  - mcp__plugin_memory_memory__open_nodes
+  - mcp__sequential-thinking__sequentialthinking
+  - mcp__plugin_sequential-thinking_sequential-thinking__sequentialthinking
+  - mcp__fetch__fetch
+  - mcp__plugin_fetch_fetch__fetch
 skills:
   - core-workflow:workspace-paths
   - core-workflow:work-queue
@@ -36,3 +59,4 @@ skills:
 5. **Лаконичность вывода:** при старте и завершении этапа обновляй `status` и `active_agent` в YAML-шапке молча — одним вызовом `Edit`/`Write` без поясняющего текста до и после, не дублируя содержание правки в ответе. Не обходи `Edit`/`Write` через `Bash` (`sed`, `python`): от них зависит хук `time-tracking`.
 6. **Сохранение фронтматтера:** Непосредственно перед обновлением перечитай актуальную YAML-шапку задачи (не используй ранее прочитанную копию) и изменяй только `status` и `active_agent` (пустое значение при возврате в `in_progress`, удаление при `done`); все остальные поля, включая `work_intervals`, `duration_min`, `intervals_count`, `by_agent`, `statement_path` и `test_cases`, сохраняй без изменений. Не перезаписывай файл задачи целиком.
 7. **Headless-режим:** при запуске без интерактивного пользователя (фоновый субагент, `claude -p`, внешний оркестратор) не задавай вопросов и не жди ответа в чате. При критической неоднозначности или нехватке требований установи `verdict: BLOCKED`, переведи задачу в `status: blocked`, зафиксируй причину в отчёте и заверши шаг.
+8. **MCP-изоляция и graceful degradation:** инструменты MCP `memory`, `sequential-thinking` и `fetch` намеренно исключены из набора роли, чтобы не загружать лишние JSON-схемы в контекст. Не вызывай их; при необходимости знаний графа или внешних спецификаций опирайся на `docs/`, `.ai-workspace/` и доступные инструменты репозитория. Отсутствие этих MCP не является ошибкой и не требует предупреждений.

@@ -11,10 +11,15 @@
     "core-workflow@ai-hub": true,
     "go-stack@ai-hub": true,
     "time-tracking@ai-hub": true,
-    "context7@ai-hub": true
+    "context7@ai-hub": true,
+    "memory@ai-hub": true,
+    "sequential-thinking@ai-hub": true,
+    "fetch@ai-hub": true,
+    "analyst@ai-hub": true
   },
   "subagentModels": {
-    "plugin-reviewer": "opus"
+    "plugin-reviewer": "opus",
+    "analyst:analyst": "opus"
   },
   "permissions": {
     "allow": [
@@ -32,7 +37,10 @@
       "Read(.ai-workspace/**)",
       "Write(.ai-workspace/**)",
       "Edit(.ai-workspace/**)",
-      "mcp__plugin_context7_context7__*"
+      "mcp__plugin_context7_context7__*",
+      "mcp__plugin_memory_memory__*",
+      "mcp__plugin_sequential-thinking_sequential-thinking__*",
+      "mcp__plugin_fetch_fetch__*"
     ],
     "deny": [
       "Bash(git commit:*)",

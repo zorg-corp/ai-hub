@@ -1,0 +1,9 @@
+{
+  "name": "fetch",
+  "version": "1.0.0",
+  "description": "Автономный MCP Web Fetch для чтения внешних спецификаций, документации API и стандартов",
+  "author": {
+    "name": "zorg-corp"
+  },
+  "license": "MIT"
+}

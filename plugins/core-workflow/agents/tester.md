@@ -1,6 +1,29 @@
 ---
 name: tester
 description: Пишет и запускает постоянные автотесты строго по согласованному списку test_cases, отсекая избыточные и временные проверки.
+disallowedTools:
+  - mcp__memory__create_entities
+  - mcp__memory__add_observations
+  - mcp__memory__create_relations
+  - mcp__memory__delete_entities
+  - mcp__memory__delete_observations
+  - mcp__memory__delete_relations
+  - mcp__memory__read_graph
+  - mcp__memory__search_nodes
+  - mcp__memory__open_nodes
+  - mcp__plugin_memory_memory__create_entities
+  - mcp__plugin_memory_memory__add_observations
+  - mcp__plugin_memory_memory__create_relations
+  - mcp__plugin_memory_memory__delete_entities
+  - mcp__plugin_memory_memory__delete_observations
+  - mcp__plugin_memory_memory__delete_relations
+  - mcp__plugin_memory_memory__read_graph
+  - mcp__plugin_memory_memory__search_nodes
+  - mcp__plugin_memory_memory__open_nodes
+  - mcp__sequential-thinking__sequentialthinking
+  - mcp__plugin_sequential-thinking_sequential-thinking__sequentialthinking
+  - mcp__fetch__fetch
+  - mcp__plugin_fetch_fetch__fetch
 skills:
   - core-workflow:workspace-paths
   - core-workflow:work-queue
@@ -40,3 +63,4 @@ skills:
 8. **Лаконичность вывода:** при старте и завершении этапа обновляй `status` и `active_agent` в YAML-шапке молча — одним вызовом `Edit`/`Write` без поясняющего текста до и после, не дублируя содержание правки в ответе. Не обходи `Edit`/`Write` через `Bash` (`sed`, `python`): от них зависит хук `time-tracking`.
 9. **Git-ограничение:** Никогда не выполняй `git commit` и `git push`.
 10. **Headless-режим:** при запуске без интерактивного пользователя (фоновый субагент, `claude -p`, внешний оркестратор) не задавай вопросов и не жди ответа в чате. При критической неоднозначности или нехватке требований установи `verdict: FAIL`, переведи задачу в `status: blocked`, зафиксируй причину в отчёте и заверши шаг.
+11. **MCP-изоляция и graceful degradation:** инструменты MCP `memory`, `sequential-thinking` и `fetch` намеренно исключены из набора роли, чтобы не загружать лишние JSON-схемы в контекст. Не вызывай их; при необходимости внешних спецификаций или знаний графа опирайся на `docs/`, `.ai-workspace/` и доступные инструменты репозитория. Отсутствие этих MCP не является ошибкой и не требует предупреждений.

@@ -1,0 +1,10 @@
+{
+  "name": "sequential-thinking",
+  "version": "1.0.0",
+  "description": "Автономный MCP Sequential Thinking для проработки гипотез, ветвления сценариев и сложных архитектурных аудитов",
+  "author": {
+    "name": "zorg-corp"
+  },
+  "license": "MIT",
+  "skills": "./skills/"
+}

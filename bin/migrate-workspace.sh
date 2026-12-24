@@ -1,13 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/lib/gitignore.sh"
+
 OLD_DIR=".claude/workspace"
 NEW_DIR=".ai-workspace"
-TARGET_DIR="${1:-.}"
+WITH_MEMORY="false"
+TARGET_DIR=""
 
-if [[ "$TARGET_DIR" == "-h" || "$TARGET_DIR" == "--help" ]]; then
-  echo "Usage: migrate-workspace.sh [target_dir]"
-  exit 0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --memory)
+      WITH_MEMORY="true"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: migrate-workspace.sh [target_dir] [--memory]"
+      exit 0
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+    *)
+      TARGET_DIR="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$TARGET_DIR" ]]; then
+  TARGET_DIR="."
 fi
 
 if [[ ! -d "$TARGET_DIR" ]]; then
@@ -60,6 +84,15 @@ with open(path, "w", encoding="utf-8") as f:
     f.write("\n".join(updated) + "\n")
 EOF
   echo "Updated: .gitignore"
+fi
+
+if [[ "$WITH_MEMORY" == "true" ]]; then
+  normalize_workspace_ignore "$GITIGNORE_FILE"
+  mkdir -p "${NEW_PATH}/memory"
+  if [[ ! -e "${NEW_PATH}/memory/knowledge-graph.jsonl" ]]; then
+    : > "${NEW_PATH}/memory/knowledge-graph.jsonl"
+  fi
+  echo "Updated: .gitignore (memory rules)"
 fi
 
 for settings_rel in ".claude/settings.json" ".claude/settings.local.json"; do
