@@ -29,6 +29,10 @@ tools:
   - "mcp__plugin_sequential-thinking_sequential-thinking__sequentialthinking"
   - "mcp__fetch__fetch"
   - "mcp__plugin_fetch_fetch__fetch"
+  - "mcp__context7__resolve-library-id"
+  - "mcp__context7__query-docs"
+  - "mcp__plugin_context7_context7__resolve-library-id"
+  - "mcp__plugin_context7_context7__query-docs"
 disallowedTools: Bash, Agent
 skills:
   - core-workflow:workspace-paths
@@ -88,8 +92,8 @@ skills:
 * **Memory** — полные права на граф знаний: создание и удаление сущностей, наблюдений и связей, точечный поиск. Инструменты доступны под префиксами `mcp__memory__*` (проектное подключение) или `mcp__plugin_memory_memory__*` (плагинное подключение).
 * **Sequential Thinking** — пошаговое рассуждение для гипотез, ветвления сценариев, поиска противоречий и сложных аудитов; префиксы `mcp__sequential-thinking__*` или `mcp__plugin_sequential-thinking_sequential-thinking__*`.
 * **Fetch** — чтение внешних спецификаций, документации API, стандартов и конкурентного анализа; префиксы `mcp__fetch__*` или `mcp__plugin_fetch_fetch__*`.
-* **Context7** — актуальная документация библиотек, SDK и фреймворков; префиксы `mcp__context7__*` или `mcp__plugin_context7_context7__*`.
-* **Read-only DB MCP** — `mcp__postgres__*`, `mcp__clickhouse__*` и аналогичные как примеры локальных серверов проекта. Разрешены только `SELECT` и интроспекция схемы. Проект подключает локальные read-only серверы, и гарантия read-only обеспечивается учётными данными и правилами проекта, а не технической блокировкой на стороне агента: не полагайся на неё и не пытайся обойти ограничения.
+* **Context7** — актуальная документация библиотек, SDK и фреймворков. Точные инструменты `resolve-library-id` и `query-docs` перечислены в allowlist `tools` под обоими префиксами: `mcp__context7__*` (проектное подключение) и `mcp__plugin_context7_context7__*` (плагинное подключение).
+* **Read-only DB MCP** — имена серверов проектные, поэтому в allowlist агента они не перечислены и без override недоступны; общие паттерны `mcp__postgres__*` и `mcp__clickhouse__*` даны только как примеры. Чтобы субагент мог вызывать такие инструменты, конкретный проект добавляет их точные имена `mcp__<server>__<tool>` в allowlist/переопределение агента. Разрешены только `SELECT` и интроспекция схемы. Проект подключает локальные read-only серверы, и гарантия read-only обеспечивается учётными данными и правилами проекта, а не технической блокировкой на стороне агента: не полагайся на неё и не пытайся обойти ограничения.
 
 ## Экономия контекста
 
