@@ -122,8 +122,8 @@ func TestAnalystManifestsDeclareHandoffReleaseVersion(t *testing.T) {
 	root := filepath.Dir(moduleRoot(t))
 	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
 		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
-		if got := readPluginManifestVersion(t, path); got != "1.4.2" {
-			t.Errorf("%s version = %q, want %q", path, got, "1.4.2")
+		if got := readPluginManifestVersion(t, path); got != "1.6.0" {
+			t.Errorf("%s version = %q, want %q", path, got, "1.6.0")
 		}
 	}
 }

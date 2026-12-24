@@ -15,7 +15,7 @@
       "name": "time-tracking",
       "source": "./plugins/time-tracking",
       "description": "Автоматический учет чистых рабочих интервалов и аналитика спринтов",
-      "version": "1.6.1",
+      "version": "1.6.2",
       "defaultEnabled": false
     },
     {

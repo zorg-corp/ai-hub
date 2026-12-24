@@ -44,8 +44,8 @@ func TestCreateTaskSkillFrontmatterIsModelInvocable(t *testing.T) {
 			t.Errorf("%s argument-hint %q does not document %q", path, hint, flag)
 		}
 	}
-	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion" {
-		t.Errorf("%s allowed-tools = %q, want %q", path, got, "Agent, AskUserQuestion")
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion, Skill" {
+		t.Errorf("%s allowed-tools = %q, want %q", path, got, "Agent, AskUserQuestion, Skill")
 	}
 	if value, ok := metadata["disable-model-invocation"]; ok {
 		t.Errorf("%s must stay model-invocable, but declares disable-model-invocation: %v", path, value)
@@ -61,11 +61,19 @@ func TestCreateTaskSkillStageOneMenuGatesTaskSlicing(t *testing.T) {
 		"вернул отчёт-план",
 		"Утвердить план и нарезать задачи (Recommended)",
 		"Ответить на открытые вопросы / внести правки",
+		"Отправить план аналитику (/analyst:consult)",
 		"Остановиться на отчёте-плане",
-		"Продублируй вопрос и все три варианта обычным текстом",
+		"Продублируй вопрос и все четыре варианта обычным текстом",
+		"`--no-menu --plan <путь отчёта-плана>`",
+		"/analyst:consult --no-menu --plan",
+		"без слота эскалации (три варианта",
 		"отчёт-план → меню Шага 4 → Этап 2",
 		"без создания файлов задач",
 	})
+	assertCreateTaskSkillContains(t, "menu composition", body, []string{
+		"Состав меню Шага 4 фиксирован: четыре варианта, а после fallback `Skill` — три",
+	})
+
 	stageOne := strings.Index(body, "## Шаг 4:")
 	stageTwo := strings.Index(body, "## Шаг 5:")
 	if stageOne < 0 || stageTwo < 0 || stageOne >= stageTwo {
@@ -85,7 +93,8 @@ func TestCreateTaskSkillPostSliceMenuPrintsRunnerCommands(t *testing.T) {
 		"Продублируй сводный список задач и все три варианта обычным текстом",
 		"напечатай готовую копируемую команду",
 		"В режиме `--quick` используй это же меню",
-		"`Skill` не входит в `allowed-tools`",
+		"Не вызывай команды запуска через инструмент `Skill`",
+		"`Skill` разрешён только для `analyst:consult`",
 	})
 }
 
