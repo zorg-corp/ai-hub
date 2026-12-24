@@ -222,12 +222,15 @@ func TestAnalystReadmeDocumentsRoleSkillsArtifactsAndMCP(t *testing.T) {
 			t.Errorf("%s does not describe analyst role outside the pipeline (%q)", path, role)
 		}
 	}
-	for _, skill := range []string{"/analyst:discuss", "/analyst:finish", "/analyst:hypothesis", "/analyst:impact-analysis", "/analyst:to-task"} {
+	for _, skill := range []string{"/analyst:discuss", "/analyst:finish", "/analyst:handoff", "/analyst:hypothesis", "/analyst:impact-analysis", "/analyst:to-task"} {
 		if !strings.Contains(lower, skill) {
 			t.Errorf("%s does not document skill %q", path, skill)
 		}
 	}
 	skillsSection := strings.ToLower(extractDocumentSection(t, readme, "## Скиллы", "## Артефакты"))
+	if !strings.Contains(skillsSection, "/analyst:handoff") {
+		t.Errorf("%s skills section does not document /analyst:handoff", path)
+	}
 	if !strings.Contains(skillsSection, "/analyst:finish") {
 		t.Errorf("%s skills section does not document /analyst:finish", path)
 	}

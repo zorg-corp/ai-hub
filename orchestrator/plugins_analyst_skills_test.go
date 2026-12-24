@@ -48,6 +48,66 @@ func assertAnalystSkillContains(t *testing.T, name string, body string, tokens [
 	}
 }
 
+func assertAnalystHandoffFirstMenuItem(t *testing.T, name string, body string) {
+	t.Helper()
+	line := strings.TrimSpace(documentLineContaining(t, body, "**Полный цикл одной командой (Recommended):** `/analyst:handoff`"))
+	if !strings.HasPrefix(line, "1. **") {
+		t.Errorf("%s does not offer /analyst:handoff as the first menu item: %s", name, line)
+	}
+	if !strings.Contains(strings.ToLower(line), "(recommended)") {
+		t.Errorf("%s does not mark /analyst:handoff as (Recommended): %s", name, line)
+	}
+	assertNoDirectCreateTaskSuggestion(t, name, body)
+}
+
+func TestAnalystHandoffSkillDeclaresFrontmatterContract(t *testing.T) {
+	t.Parallel()
+	metadata, _ := readAnalystSkill(t, "handoff")
+	assertAnalystSkillOrchestratorTools(t, "handoff", metadata, "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill")
+	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "mcp__") {
+		t.Errorf("handoff declares direct MCP tools: %q", tools)
+	}
+	wantHint := "[<YYYY-MM-DD>-<slug>|--session=<id>] [--sprint=<sprint-id>] [--skip-memory] [--no-create-task]"
+	if got := fmt.Sprint(metadata["argument-hint"]); got != wantHint {
+		t.Errorf("handoff argument-hint = %q, want %q", got, wantHint)
+	}
+}
+
+func TestAnalystHandoffSkillOrdersPipelineStages(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "handoff")
+	previous := -1
+	for _, stage := range []string{"`finish`", "`memory-sync`", "`to-task`", "`create-task`"} {
+		index := strings.Index(body, stage)
+		if index < 0 {
+			t.Fatalf("handoff skill does not declare pipeline stage %s", stage)
+		}
+		if index <= previous {
+			t.Errorf("handoff skill declares stage %s out of the finish → memory-sync → to-task → create-task order", stage)
+		}
+		previous = index
+	}
+	assertAnalystSkillContains(t, "handoff", body, []string{
+		"первые три этапа выполняет только субагент `analyst:analyst`",
+		"через инструмент `skill` ты вызываешь **ровно один** скилл — `core-workflow:create-task`",
+		"`write` и `edit` разрешены ровно для одного файла — `summary.md`",
+	})
+}
+
+func TestAnalystHandoffSkillRepeatsSafelyAndDegrades(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "handoff")
+	assertAnalystSkillContains(t, "handoff", body, []string{
+		"единственное исключение — `summary.md` существующей сессии по валидированному пути",
+		"финализация пропускается при статусе, отличном от `active`",
+		"`summarized` пропускает финализацию",
+		"archived — ничего не меняй",
+		"первая ошибка этапа останавливает конвейер",
+		"отсутствие плагина `memory` не является ошибкой",
+		"автозапуск заменяется печатью готовой команды `create-task`",
+	})
+}
+
 func TestAnalystDiscussSkillCreatesSessionArtifacts(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "discuss")
@@ -141,6 +201,7 @@ func TestAnalystFinishSkillOffersNextStepMenu(t *testing.T) {
 	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
 		t.Errorf("finish must not declare the Skill tool: chains are shown as copyable commands, got %q", tools)
 	}
+	assertAnalystHandoffFirstMenuItem(t, "finish", body)
 	assertAnalystSkillContains(t, "finish", body, []string{
 		"askuserquestion",
 		"продублируй полный список обычным текстом",
@@ -159,6 +220,7 @@ func TestAnalystDiscussSkillOffersSessionControlAndHandoffMenus(t *testing.T) {
 	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
 		t.Errorf("discuss must not declare the Skill tool: chains are shown as copyable commands, got %q", tools)
 	}
+	assertAnalystHandoffFirstMenuItem(t, "discuss", body)
 	assertAnalystSkillContains(t, "discuss", body, []string{
 		"продолжить обсуждение по вопросам выше",
 		"(recommended — если остались критичные развилки)",
@@ -191,6 +253,7 @@ func TestAnalystResumeSkillOffersSessionControlMenu(t *testing.T) {
 	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
 		t.Errorf("resume must not declare the Skill tool: commands are shown for manual runs, got %q", tools)
 	}
+	assertAnalystHandoffFirstMenuItem(t, "resume", body)
 	assertAnalystSkillContains(t, "resume", body, []string{
 		"продолжить обсуждение по вопросам выше",
 		"/analyst:impact-analysis",
