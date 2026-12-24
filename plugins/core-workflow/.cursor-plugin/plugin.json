@@ -1,6 +1,6 @@
 {
   "name": "core-workflow",
-  "version": "1.14.2",
+  "version": "1.15.0",
   "description": "Базовый пайплайн агентов и контракт рабочего пространства",
   "author": {
     "name": "Nikolay Safonov"
