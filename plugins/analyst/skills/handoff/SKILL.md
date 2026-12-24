@@ -3,7 +3,6 @@ name: handoff
 description: "Единый пайплайн завершения сессии аналитика одной командой: финализация (логика finish), синхронизация графа Memory (memory-sync), подготовка черновика постановки (to-task) и автозапуск /core-workflow:create-task через инструмент Skill с graceful fallback; аналитические артефакты пишет субагент analyst:analyst, summary.md материализует главный контекст."
 argument-hint: "[<YYYY-MM-DD>-<slug>|--session=<id>] [--sprint=<sprint-id>] [--skip-memory] [--no-create-task]"
 allowed-tools: Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill
-disable-model-invocation: true
 ---
 
 # Единый пайплайн завершения и handoff (`handoff`)
@@ -24,6 +23,14 @@ disable-model-invocation: true
 * Любой другой путь, включая `prompt.md`, `notes.md`, `impact.md`, гипотезы, черновики, указатель текущей сессии и исходный код, не принимается: эти файлы пишет только субагент `analyst:analyst`.
 * `Read` и `Glob` используй только для валидации пути `summary.md` и существования каталога сессии; не читай репозиторий ради контекста — это делает субагент.
 * `Skill` вызывай только для `core-workflow:create-task`. Другие скиллы через `Skill` не запускай.
+
+## Модельная инвокация и запуск из меню
+* `handoff` доступен для модельного вызова и вызывается инструментом `Skill` из меню `discuss`, `finish` и `resume`.
+* При вызове из меню для уже финализированной сессии (`summarized`) этап 1 пропускается: сразу выполняются `memory-sync` → `to-task` → `create-task`.
+* `--sprint=<id>` передаётся из меню, если пользователь явно выбрал спринт; иначе спринт резолвится по действующему правилу `to-task`.
+* Этап 1 сохраняет текущую семантику: выполняется только при статусе `active`; `summarized` и `handed_off` возвращают `STEP_STATUS: skipped` и конвейер переходит к `memory-sync`; `archived` останавливает конвейер. Новый раздел лишь фиксирует контракт вызова и не дублирует логику Шага 3.
+* Внутри `handoff` через `Skill` по-прежнему вызывается **ровно один** скилл — `core-workflow:create-task`; graceful fallback на печать команды сохраняется.
+* Запуск из меню не добавляет новых файлов и нового владения артефактами: `summary.md` материализует главный контекст по валидированному пути, остальные артефакты пишет субагент `analyst:analyst`.
 
 ## Шаг 0: Разбор аргументов
 1. Разбери `$ARGUMENTS`:

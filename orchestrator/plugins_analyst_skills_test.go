@@ -63,7 +63,12 @@ func assertAnalystHandoffFirstMenuItem(t *testing.T, name string, body string) {
 func TestAnalystHandoffSkillDeclaresFrontmatterContract(t *testing.T) {
 	t.Parallel()
 	metadata, _ := readAnalystSkill(t, "handoff")
-	assertAnalystSkillOrchestratorTools(t, "handoff", metadata, "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill")
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill" {
+		t.Errorf("handoff allowed-tools = %q, want %q", got, "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill")
+	}
+	if value, ok := metadata["disable-model-invocation"]; ok {
+		t.Errorf("handoff must stay model-invocable, but declares disable-model-invocation: %v", value)
+	}
 	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "mcp__") {
 		t.Errorf("handoff declares direct MCP tools: %q", tools)
 	}
@@ -91,6 +96,9 @@ func TestAnalystHandoffSkillOrdersPipelineStages(t *testing.T) {
 		"первые три этапа выполняет только субагент `analyst:analyst`",
 		"через инструмент `skill` ты вызываешь **ровно один** скилл — `core-workflow:create-task`",
 		"`write` и `edit` разрешены ровно для одного файла — `summary.md`",
+		"вызывается инструментом `skill` из меню `discuss`, `finish` и `resume`",
+		"для уже финализированной сессии (`summarized`) этап 1 пропускается",
+		"`memory-sync` → `to-task` → `create-task`",
 	})
 }
 
@@ -111,7 +119,7 @@ func TestAnalystHandoffSkillRepeatsSafelyAndDegrades(t *testing.T) {
 func TestAnalystDiscussSkillCreatesSessionArtifacts(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "discuss")
-	wantTools := "Agent, AskUserQuestion, Read, Glob, Write, Edit"
+	wantTools := "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill"
 	if got := fmt.Sprint(metadata["allowed-tools"]); got != wantTools {
 		t.Errorf("discuss allowed-tools = %q, want %q", got, wantTools)
 	}
@@ -149,8 +157,8 @@ func TestAnalystDiscussSkillCreatesSessionArtifacts(t *testing.T) {
 func TestAnalystFinishSkillDeclaresOrchestratorTools(t *testing.T) {
 	t.Parallel()
 	metadata, _ := readAnalystSkill(t, "finish")
-	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion, Read, Glob, Write, Edit" {
-		t.Errorf("finish allowed-tools = %q, want %q", got, "Agent, AskUserQuestion, Read, Glob, Write, Edit")
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill" {
+		t.Errorf("finish allowed-tools = %q, want %q", got, "Agent, AskUserQuestion, Read, Glob, Write, Edit, Skill")
 	}
 	if metadata["disable-model-invocation"] != true {
 		t.Errorf("finish must set disable-model-invocation: true, got %v", metadata["disable-model-invocation"])
@@ -188,7 +196,7 @@ func assertNoDirectCreateTaskSuggestion(t *testing.T, name string, body string) 
 			continue
 		}
 		lower := strings.ToLower(line)
-		if strings.Contains(lower, "запрещено") || strings.Contains(lower, "не предлагай") || strings.Contains(lower, "не рекомендуй") {
+		if strings.Contains(lower, "запрещено") || strings.Contains(lower, "запрещён") || strings.Contains(lower, "не предлагай") || strings.Contains(lower, "не рекомендуй") {
 			continue
 		}
 		t.Errorf("%s skill suggests direct /core-workflow:create-task: %q", name, strings.TrimSpace(line))
@@ -198,8 +206,8 @@ func assertNoDirectCreateTaskSuggestion(t *testing.T, name string, body string) 
 func TestAnalystFinishSkillOffersNextStepMenu(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "finish")
-	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
-		t.Errorf("finish must not declare the Skill tool: chains are shown as copyable commands, got %q", tools)
+	if tools := fmt.Sprint(metadata["allowed-tools"]); !strings.Contains(tools, "Skill") {
+		t.Errorf("finish must declare the Skill tool for analyst:handoff autostart, got %q", tools)
 	}
 	assertAnalystHandoffFirstMenuItem(t, "finish", body)
 	assertAnalystSkillContains(t, "finish", body, []string{
@@ -211,14 +219,19 @@ func TestAnalystFinishSkillOffersNextStepMenu(t *testing.T) {
 		"(recommended)",
 		"пайплайн дискуссии",
 		"утверждения плана",
+		"`skill` разрешён исключительно для вызова `analyst:handoff`",
+		"прямой вызов `core-workflow:create-task`",
+		"строго запрещён",
+		"`skill(skill=\"analyst:handoff\")`",
+		"`--sprint=<id>`",
 	})
 }
 
 func TestAnalystDiscussSkillOffersSessionControlAndHandoffMenus(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "discuss")
-	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
-		t.Errorf("discuss must not declare the Skill tool: chains are shown as copyable commands, got %q", tools)
+	if tools := fmt.Sprint(metadata["allowed-tools"]); !strings.Contains(tools, "Skill") {
+		t.Errorf("discuss must declare the Skill tool for analyst:handoff autostart, got %q", tools)
 	}
 	assertAnalystHandoffFirstMenuItem(t, "discuss", body)
 	assertAnalystSkillContains(t, "discuss", body, []string{
@@ -231,6 +244,11 @@ func TestAnalystDiscussSkillOffersSessionControlAndHandoffMenus(t *testing.T) {
 		"/analyst:memory-sync` → `/analyst:to-task",
 		"/analyst:archive",
 		"пайплайн дискуссии",
+		"`skill` разрешён исключительно для вызова `analyst:handoff`",
+		"прямой вызов `core-workflow:create-task`",
+		"строго запрещён",
+		"`skill(skill=\"analyst:handoff\")`",
+		"`--sprint=<id>`",
 	})
 }
 
@@ -250,8 +268,8 @@ func TestAnalystDiscussSkillForbidsDirectCreateTaskSuggestion(t *testing.T) {
 func TestAnalystResumeSkillOffersSessionControlMenu(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "resume")
-	if tools := fmt.Sprint(metadata["allowed-tools"]); strings.Contains(tools, "Skill") {
-		t.Errorf("resume must not declare the Skill tool: commands are shown for manual runs, got %q", tools)
+	if tools := fmt.Sprint(metadata["allowed-tools"]); !strings.Contains(tools, "Skill") {
+		t.Errorf("resume must declare the Skill tool for analyst:handoff autostart, got %q", tools)
 	}
 	assertAnalystHandoffFirstMenuItem(t, "resume", body)
 	assertAnalystSkillContains(t, "resume", body, []string{
@@ -261,14 +279,19 @@ func TestAnalystResumeSkillOffersSessionControlMenu(t *testing.T) {
 		"/analyst:finish",
 		"askuserquestion",
 		"(recommended)",
+		"`skill` разрешён исключительно для вызова `analyst:handoff`",
+		"прямой вызов `core-workflow:create-task`",
+		"строго запрещён",
+		"`skill(skill=\"analyst:handoff\")`",
+		"`--sprint=<id>`",
 	})
 }
 
 func TestAnalystResumeSkillRestoresActiveSession(t *testing.T) {
 	t.Parallel()
 	metadata, body := readAnalystSkill(t, "resume")
-	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion" {
-		t.Errorf("resume allowed-tools = %q, want %q", got, "Agent, AskUserQuestion")
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion, Skill" {
+		t.Errorf("resume allowed-tools = %q, want %q", got, "Agent, AskUserQuestion, Skill")
 	}
 	if metadata["disable-model-invocation"] != true {
 		t.Errorf("resume must set disable-model-invocation: true, got %v", metadata["disable-model-invocation"])
