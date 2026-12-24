@@ -7,16 +7,28 @@ tools:
   - Edit
   - Glob
   - Grep
-  - "mcp__memory__*"
-  - "mcp__plugin_memory_memory__*"
-  - "mcp__sequential-thinking__*"
-  - "mcp__plugin_sequential-thinking_sequential-thinking__*"
-  - "mcp__fetch__*"
-  - "mcp__plugin_fetch_fetch__*"
-  - "mcp__context7__*"
-  - "mcp__plugin_context7_context7__*"
-  - "mcp__postgres__*"
-  - "mcp__clickhouse__*"
+  - "mcp__memory__create_entities"
+  - "mcp__memory__add_observations"
+  - "mcp__memory__create_relations"
+  - "mcp__memory__delete_entities"
+  - "mcp__memory__delete_observations"
+  - "mcp__memory__delete_relations"
+  - "mcp__memory__read_graph"
+  - "mcp__memory__search_nodes"
+  - "mcp__memory__open_nodes"
+  - "mcp__plugin_memory_memory__create_entities"
+  - "mcp__plugin_memory_memory__add_observations"
+  - "mcp__plugin_memory_memory__create_relations"
+  - "mcp__plugin_memory_memory__delete_entities"
+  - "mcp__plugin_memory_memory__delete_observations"
+  - "mcp__plugin_memory_memory__delete_relations"
+  - "mcp__plugin_memory_memory__read_graph"
+  - "mcp__plugin_memory_memory__search_nodes"
+  - "mcp__plugin_memory_memory__open_nodes"
+  - "mcp__sequential-thinking__sequentialthinking"
+  - "mcp__plugin_sequential-thinking_sequential-thinking__sequentialthinking"
+  - "mcp__fetch__fetch"
+  - "mcp__plugin_fetch_fetch__fetch"
 disallowedTools: Bash, Agent
 skills:
   - core-workflow:workspace-paths

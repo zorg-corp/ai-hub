@@ -46,7 +46,7 @@ user-invocable: false
 ### Политика версионирования `.ai-workspace/`
 * Единственный отслеживаемый Git-файл внутри `.ai-workspace/` — `.ai-workspace/memory/knowledge-graph.jsonl`.
 * Очереди задач, отчёты, `statements/`, `plan/`, `analysis/`, `archive/`, `events.jsonl`, `.locks/`, `time-tracking/` и остальное содержимое `memory/` остаются в `.gitignore`.
-* Точный блок правил `.gitignore`, резолв `MEMORY_FILE_PATH`, владение записью и правила исключения графа из коммитов оркестратора зафиксированы в ADR `docs/adr/0006-knowledge-graph-memory-contract.md`; этот справочник их не дублирует.
+* Граф знаний хранится в `.ai-workspace/memory/knowledge-graph.jsonl`, версионируется в Git при игнорировании остальных файлов рабочего пространства, обновляется только через MCP Memory (резолв `MEMORY_FILE_PATH`) и исключается из коммитов задач оркестратора.
 
 ### Статусы артефактов анализа (`analysis/`)
 * **Сессия анализа** (`analysis/sessions/<YYYY-MM-DD>-<slug>/notes.md`) и **черновик постановки** (`analysis/drafts/<NNNN>-<slug>.md`): `active | summarized | handed_off | archived`.

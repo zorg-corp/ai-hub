@@ -14,10 +14,10 @@ tools:
   - "mcp__plugin_memory_memory__read_graph"
   - "mcp__plugin_memory_memory__search_nodes"
   - "mcp__plugin_memory_memory__open_nodes"
-  - "mcp__sequential-thinking__*"
-  - "mcp__plugin_sequential-thinking_sequential-thinking__*"
-  - "mcp__fetch__*"
-  - "mcp__plugin_fetch_fetch__*"
+  - "mcp__sequential-thinking__sequentialthinking"
+  - "mcp__plugin_sequential-thinking_sequential-thinking__sequentialthinking"
+  - "mcp__fetch__fetch"
+  - "mcp__plugin_fetch_fetch__fetch"
 disallowedTools: Agent
 skills:
   - core-workflow:workspace-paths
