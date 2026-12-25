@@ -50,9 +50,10 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 			name:     "root-readme-consult",
 			document: analystSection,
 			tokens: []string{
-				"четырёхчастный разбор",
+				"выжимки Worker",
 				"`ANSWER_BEGIN`/`ANSWER_END`",
-				"живой разбор из четырёх блоков",
+				"короткий живой разговорный ответ",
+				"без канцелярских заголовков и номеров строк",
 				"`RESPONSE_BEGIN`/`RESPONSE_END`",
 				"меню из четырёх вариантов",
 				"`--no-menu`",
@@ -63,8 +64,9 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 			name:     "analyst-readme-consult",
 			document: documentLineContaining(t, analystReadme, "| `/analyst:consult` |"),
 			tokens: []string{
-				"четырёхчастный разбор",
+				"короткий живой разговорный ответ",
 				"`ANSWER_BEGIN`/`ANSWER_END`",
+				"без канцелярских заголовков и номеров строк",
 				"меню из четырёх вариантов",
 				"переход в живое обсуждение `/analyst:discuss`",
 				"`--no-menu`",
@@ -116,14 +118,14 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 	}
 }
 
-func TestReadmesListFourConsultAnswerBlocksInContractOrder(t *testing.T) {
+func TestReadmesDescribeConsultLiveAnswerInContractOrder(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
 	want := []string{
-		"суть проблемы или вопроса",
-		"причины и пограничные случаи",
-		"варианты решения с компромиссами и рекомендацией",
-		"рекомендуемый следующий шаг и 2–3 смысловых направления продолжения",
+		"главный вывод",
+		"2–3 риска",
+		"принятые по умолчанию решения",
+		"1–2 развилки с последствиями",
 	}
 	cases := []struct {
 		name   string
@@ -138,30 +140,41 @@ func TestReadmesListFourConsultAnswerBlocksInContractOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			line := documentLineContaining(t, readDocFile(t, tc.path), tc.marker)
-			const prefix = "`ANSWER_BEGIN`/`ANSWER_END` ("
+			const prefix = "живой разговорный ответ ("
 			start := strings.Index(line, prefix)
 			if start < 0 {
-				t.Fatalf("%s does not open the consult answer block list", tc.name)
+				t.Fatalf("%s does not open the consult live answer list", tc.name)
 			}
 			rest := line[start+len(prefix):]
 			end := strings.Index(rest, ")")
 			if end < 0 {
-				t.Fatalf("%s does not close the consult answer block list", tc.name)
+				t.Fatalf("%s does not close the consult live answer list", tc.name)
 			}
-			blocks := strings.Split(rest[:end], ", ")
-			if len(blocks) != len(want) {
-				t.Fatalf("%s lists %d consult answer blocks, want %d: %v", tc.name, len(blocks), len(want), blocks)
+			parts := strings.Split(rest[:end], ", ")
+			if len(parts) != len(want) {
+				t.Fatalf("%s lists %d consult answer parts, want %d: %v", tc.name, len(parts), len(want), parts)
 			}
 			for i := range want {
-				if blocks[i] != want[i] {
-					t.Errorf("%s consult answer block %d = %q, want %q", tc.name, i+1, blocks[i], want[i])
+				if parts[i] != want[i] {
+					t.Errorf("%s consult answer part %d = %q, want %q", tc.name, i+1, parts[i], want[i])
 				}
 			}
 			if strings.Contains(strings.ToLower(rest[:end]), "относительные ссылки") {
-				t.Errorf("%s lists relative links among the consult answer blocks", tc.name)
+				t.Errorf("%s lists relative links among the consult answer parts", tc.name)
 			}
 			if !strings.Contains(rest[end:], "Относительные ссылки") {
 				t.Errorf("%s does not state the relative-links requirement outside the consult answer list", tc.name)
+			}
+			for _, removed := range []string{
+				"1. Суть и картина мира",
+				"2. Пограничные случаи",
+				"3. Решено по умолчанию",
+				"4. Развилки",
+				"Смысловые ветки продолжения",
+			} {
+				if strings.Contains(line, removed) {
+					t.Errorf("%s still lists forbidden consult block %q", tc.name, removed)
+				}
 			}
 		})
 	}
@@ -170,7 +183,7 @@ func TestReadmesListFourConsultAnswerBlocksInContractOrder(t *testing.T) {
 func TestAnalystReleaseVersionIsSyncedAcrossManifestsAndVersionTests(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	const version = "1.7.1"
+	const version = "1.8.0"
 	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
 		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
 		if got := readPluginManifestVersion(t, path); got != version {
@@ -344,7 +357,7 @@ func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 		version string
 	}{
 		{plugin: "core-workflow", version: "1.19.3"},
-		{plugin: "analyst", version: "1.7.1"},
+		{plugin: "analyst", version: "1.8.0"},
 	}
 	for _, tc := range cases {
 		tc := tc

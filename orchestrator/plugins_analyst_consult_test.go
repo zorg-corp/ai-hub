@@ -11,9 +11,8 @@ func TestAnalystConsultSkillBindsRelativeLinksAnswerMarkersAndMenuScope(t *testi
 	t.Parallel()
 	_, body := readAnalystSkill(t, "consult")
 
-	report := extractDocumentSection(t, body, "Формирование краткого отчёта:", "Формат ответа")
+	report := extractDocumentSection(t, body, "Формирование технического разбора и выжимки Worker:", "Формат ответа")
 	assertAnalystSkillContains(t, "consult", report, []string{
-		"относительные ссылки",
 		"от корня проекта без ведущего слэша и без URL-схем",
 		"WORKSPACE_ROOT",
 		"полный разбор остаётся только в notes.md",
@@ -26,13 +25,16 @@ func TestAnalystConsultSkillBindsRelativeLinksAnswerMarkersAndMenuScope(t *testi
 	assertAnalystSkillContains(t, "consult", markers, []string{
 		"ANSWER_BEGIN",
 		"ANSWER_END",
-		"между этими строками краткий отчёт без сокращений",
+		"между этими строками сжатая выжимка Worker",
 	})
 
-	output := extractDocumentSection(t, body, "## Шаг 4: Вывод краткого отчёта", "## Шаг 5:")
+	output := extractDocumentSection(t, body, "## Шаг 4: Синтез живого ответа", "## Шаг 5:")
 	assertAnalystSkillContains(t, "consult", output, []string{
 		"между `ANSWER_BEGIN` и `ANSWER_END`",
-		"без сокращений, пересказа и переформатирования",
+		"синтезируй из неё короткий живой разговорный ответ",
+		"без канцелярита",
+		"1–2 критичных развилок",
+		"номера строк и пути к конкретным файлам",
 	})
 
 	menu := extractDocumentSection(t, body, "## Шаг 5: Меню следующего шага", "## Graceful degradation")

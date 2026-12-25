@@ -25,14 +25,36 @@ func TestAnalystDialogueStyleRuleFileIsUTF8WithFivePractices(t *testing.T) {
 		t.Errorf("%s does not mark the recommended option with (Recommended)", path)
 	}
 	for _, practice := range []string{
+		"Worker",
+		"Synthesizer",
 		"Progressive Disclosure",
 		"Assume & Verify",
 		"Сократический диалог",
+		"Sequential Thinking",
 		"Разделение формального отчёта и живого ответа",
-		"Смысловые ветки продолжения",
 	} {
 		if !strings.Contains(content, practice) {
 			t.Errorf("%s does not declare practice %q", path, practice)
+		}
+	}
+	for _, detail := range []string{
+		"номера строк",
+		"пути к конкретным файлам",
+		"имена Go-тестов",
+	} {
+		if !strings.Contains(content, detail) {
+			t.Errorf("%s does not forbid implementation detail %q in the live answer", path, detail)
+		}
+	}
+	for _, removed := range []string{
+		"Смысловые ветки продолжения",
+		"1. Суть и картина мира",
+		"2. Пограничные случаи",
+		"3. Решено по умолчанию",
+		"4. Развилки",
+	} {
+		if strings.Contains(content, removed) {
+			t.Errorf("%s still declares forbidden dialogue block %q", path, removed)
 		}
 	}
 }
@@ -139,12 +161,23 @@ func TestAnalystSessionNotesTemplateDeclaresDefaultAssumptions(t *testing.T) {
 func TestAnalystDiscussSkillBindsLiveResponseContract(t *testing.T) {
 	t.Parallel()
 	_, body := readAnalystSkill(t, "discuss")
+
+	assertAnalystSkillContains(t, "discuss", body, []string{
+		"как Worker",
+		"как Synthesizer",
+		"сжатую фактологическую выжимку",
+		"живой связный ответ",
+	})
+
 	prompt := extractDocumentSection(t, body, "## Шаг 2: Вызов субагента", "## Шаг 3: Интерактивные вопросы через AskUserQuestion")
 	assertAnalystSkillContains(t, "discuss", prompt, []string{
-		"суть и картина мира простыми словами",
-		"2–3 ключевых и пограничных случая",
-		"что проверено и принято по умолчанию",
-		"1–2 ключевые развилки с вариантами, последствиями каждого варианта и пометкой (recommended)",
+		"сжатую фактологическую выжимку",
+		"главный вывод",
+		"2–3 риска",
+		"принятые по умолчанию решения",
+		"1–2 развилки с последствиями",
+		"Финальный художественный текст не пиши",
+		"живой ответ синтезирует главный контекст",
 	})
 
 	format := extractDocumentSection(t, body, "Формат ответа (обязательные маркеры в начале строк):", "Не пересказывай содержимое файлов целиком")
@@ -152,9 +185,24 @@ func TestAnalystDiscussSkillBindsLiveResponseContract(t *testing.T) {
 		"questions: <нумерованный список 1–2 развилок",
 		"response_begin",
 		"response_end",
-		"полный живой разбор из четырёх блоков",
+		"сжатая фактологическая выжимка",
 		"только режимы start и continue",
 	})
+
+	for _, removed := range []string{
+		"1. Суть и картина мира",
+		"2. Пограничные случаи",
+		"3. Решено по умолчанию",
+		"4. Развилки",
+		"Смысловые ветки продолжения",
+		"полный живой разбор из четырёх блоков",
+		"не переформулируй",
+		"запрещено переформулировать",
+	} {
+		if strings.Contains(body, removed) {
+			t.Errorf("discuss still declares forbidden legacy contract %q", removed)
+		}
+	}
 
 	for _, legacy := range []string{"3–5", "3-5", "сгруппирован"} {
 		if strings.Contains(body, legacy) {
@@ -163,19 +211,43 @@ func TestAnalystDiscussSkillBindsLiveResponseContract(t *testing.T) {
 	}
 }
 
-func TestAnalystConsultSkillBindsFourPartAnswerAndFourItemMenu(t *testing.T) {
+func TestAnalystConsultSkillBindsWorkerSynthesisAndFourItemMenu(t *testing.T) {
 	t.Parallel()
 	_, body := readAnalystSkill(t, "consult")
-	report := extractDocumentSection(t, body, "Формирование краткого отчёта:", "Формат ответа")
+
+	assertAnalystSkillContains(t, "consult", body, []string{
+		"Worker",
+		"Synthesizer",
+		"сжатую фактологическую выжимку",
+		"живой разговорный ответ",
+	})
+
+	report := extractDocumentSection(t, body, "Формирование технического разбора и выжимки Worker:", "Формат ответа")
 	assertAnalystSkillContains(t, "consult", report, []string{
-		"четырьмя обязательными блоками внутри answer_begin и answer_end",
-		"в чём суть проблемы или вопроса",
-		"почему так происходит и какие есть пограничные случаи",
-		"варианты решения и компромиссы",
-		"рекомендуемый следующий шаг",
+		"полный технический разбор",
+		"ссылками и номерами строк",
+		"между маркерами ANSWER_BEGIN и ANSWER_END",
+		"сжатую фактологическую выжимку",
+		"главный вывод",
+		"2–3 риска",
+		"принятые по умолчанию решения",
+		"1–2 развилки с последствиями",
+		"четыре канцелярских заголовка",
+		"номера строк и пути к файлам",
 	})
 	if strings.Contains(report, "Вывод —") {
 		t.Errorf("consult still declares the legacy one-line conclusion format")
+	}
+	for _, removed := range []string{
+		"1. Суть и картина мира",
+		"2. Пограничные случаи",
+		"3. Решено по умолчанию",
+		"4. Развилки",
+		"Смысловые ветки продолжения",
+	} {
+		if strings.Contains(report, removed) {
+			t.Errorf("consult still declares forbidden legacy block %q", removed)
+		}
 	}
 
 	menu := extractDocumentSection(t, body, "## Шаг 5: Меню следующего шага", "## Graceful degradation")

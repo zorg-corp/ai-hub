@@ -131,7 +131,9 @@ func TestDocsIndexAndPluginAuthoringDocumentConsultContract(t *testing.T) {
 		"`Skill` входит в `allowed-tools` `consult` строго для `core-workflow:create-task`",
 		"`--no-menu`",
 		"`ANSWER_BEGIN`/`ANSWER_END`",
-		"краткий отчёт",
+		"сжатую фактологическую выжимку",
+		"Synthesizer",
+		"короткий живой разговорный ответ",
 	} {
 		if !strings.Contains(rules, token) {
 			t.Errorf("plugin-authoring.md does not describe consult token %q", token)

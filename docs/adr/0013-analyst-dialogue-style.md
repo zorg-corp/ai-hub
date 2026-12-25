@@ -1,7 +1,7 @@
 # 13. Живой диалог в плагине `analyst`: Progressive Disclosure и Socratic Elicitation
 
 * **Дата:** 2026-12-25
-* **Статус:** Accepted
+* **Статус:** Accepted; amended by 0017
 * **Затрагиваемые компоненты / модули (`app_id`):** `plugins/analyst` (`rules/dialogue-style.md`, `agents/analyst.md`, `skills/discuss`, `skills/consult`, `templates/session-notes.md`, `README.md`), `.claude/rules/plugin-authoring.md`, `README.md`, `orchestrator/*_test.go`, `docs/index.md`
 
 ## Контекст (Context)
