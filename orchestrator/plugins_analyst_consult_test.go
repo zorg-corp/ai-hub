@@ -7,22 +7,20 @@ import (
 	"testing"
 )
 
-func TestAnalystConsultSkillReturnsShortReportWithinAnswerMarkers(t *testing.T) {
+func TestAnalystConsultSkillBindsRelativeLinksAnswerMarkersAndMenuScope(t *testing.T) {
 	t.Parallel()
 	_, body := readAnalystSkill(t, "consult")
 
 	report := extractDocumentSection(t, body, "Формирование краткого отчёта:", "Формат ответа")
-	for _, element := range []string{"Вывод —", "Причина/контекст —", "Рекомендация —", "Следующий шаг —"} {
-		if !strings.Contains(report, element) {
-			t.Errorf("consult short report does not declare required element %q", element)
-		}
-	}
 	assertAnalystSkillContains(t, "consult", report, []string{
 		"относительные ссылки",
 		"от корня проекта без ведущего слэша и без URL-схем",
 		"WORKSPACE_ROOT",
 		"полный разбор остаётся только в notes.md",
 	})
+	if strings.Contains(report, "1–3 предложениях") {
+		t.Errorf("consult short report still declares legacy summary format")
+	}
 
 	markers := extractDocumentSection(t, body, "Формат ответа (обязательные маркеры в начале строк):", "ACTION непустой")
 	assertAnalystSkillContains(t, "consult", markers, []string{
@@ -36,29 +34,14 @@ func TestAnalystConsultSkillReturnsShortReportWithinAnswerMarkers(t *testing.T) 
 		"между `ANSWER_BEGIN` и `ANSWER_END`",
 		"без сокращений, пересказа и переформатирования",
 	})
-}
 
-func TestAnalystConsultSkillShowsThreeItemMenuOnlyOnDirectInvocation(t *testing.T) {
-	t.Parallel()
-	_, body := readAnalystSkill(t, "consult")
 	menu := extractDocumentSection(t, body, "## Шаг 5: Меню следующего шага", "## Graceful degradation")
-
 	assertAnalystSkillContains(t, "consult", menu, []string{
 		"Меню показывай только при прямом интерактивном вызове",
 		"вызове через `Skill`",
 		"в фоновом или headless-режиме не вызывай `AskUserQuestion` и `Skill`",
-		"`Запустить create-task с этими результатами`",
-		"`Показать полный разбор из notes.md`",
-		"`Завершить без постановки`",
-		"Продублируй вопрос и все три варианта обычным текстом",
+		"Продублируй вопрос и все четыре варианта обычным текстом",
 	})
-
-	recommended := documentLineContaining(t, menu, "`Запустить create-task с этими результатами`")
-	for _, token := range []string{"(Recommended)", "только при непустом `ACTION`", "без `ACTION` вариант показывается без пометки"} {
-		if !strings.Contains(recommended, token) {
-			t.Errorf("consult menu recommendation line does not declare %q: %s", token, strings.TrimSpace(recommended))
-		}
-	}
 }
 
 func TestAnalystConsultSkillSuppressesMenuAndRestrictsSkillTool(t *testing.T) {
@@ -125,6 +108,7 @@ func TestAnalystConsultSkillFrontmatterStaysReadOnlyAndPathFree(t *testing.T) {
 
 	allowedArtifacts := map[string]bool{
 		"shared-standards.md": true,
+		"dialogue-style.md":   true,
 		"session-notes.md":    true,
 		"prompt.md":           true,
 		"notes.md":            true,

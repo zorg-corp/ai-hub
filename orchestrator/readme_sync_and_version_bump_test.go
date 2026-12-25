@@ -50,9 +50,11 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 			name:     "root-readme-consult",
 			document: analystSection,
 			tokens: []string{
-				"краткий отчёт",
+				"четырёхчастный разбор",
 				"`ANSWER_BEGIN`/`ANSWER_END`",
-				"меню из трёх вариантов",
+				"живой разбор из четырёх блоков",
+				"`RESPONSE_BEGIN`/`RESPONSE_END`",
+				"меню из четырёх вариантов",
 				"`--no-menu`",
 				"исключительно для `core-workflow:create-task`",
 			},
@@ -61,9 +63,10 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 			name:     "analyst-readme-consult",
 			document: documentLineContaining(t, analystReadme, "| `/analyst:consult` |"),
 			tokens: []string{
-				"краткий отчёт",
+				"четырёхчастный разбор",
 				"`ANSWER_BEGIN`/`ANSWER_END`",
-				"меню из трёх вариантов",
+				"меню из четырёх вариантов",
+				"переход в живое обсуждение `/analyst:discuss`",
 				"`--no-menu`",
 				"строго для `core-workflow:create-task`",
 			},
@@ -110,6 +113,78 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReadmesListFourConsultAnswerBlocksInContractOrder(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	want := []string{
+		"суть проблемы или вопроса",
+		"причины и пограничные случаи",
+		"варианты решения с компромиссами и рекомендацией",
+		"рекомендуемый следующий шаг и 2–3 смысловых направления продолжения",
+	}
+	cases := []struct {
+		name   string
+		path   string
+		marker string
+	}{
+		{name: "root-readme", path: filepath.Join(root, "README.md"), marker: "`consult` — модельно-инвокабельный one-shot"},
+		{name: "analyst-readme", path: filepath.Join(root, "plugins", "analyst", "README.md"), marker: "| `/analyst:consult` |"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			line := documentLineContaining(t, readDocFile(t, tc.path), tc.marker)
+			const prefix = "`ANSWER_BEGIN`/`ANSWER_END` ("
+			start := strings.Index(line, prefix)
+			if start < 0 {
+				t.Fatalf("%s does not open the consult answer block list", tc.name)
+			}
+			rest := line[start+len(prefix):]
+			end := strings.Index(rest, ")")
+			if end < 0 {
+				t.Fatalf("%s does not close the consult answer block list", tc.name)
+			}
+			blocks := strings.Split(rest[:end], ", ")
+			if len(blocks) != len(want) {
+				t.Fatalf("%s lists %d consult answer blocks, want %d: %v", tc.name, len(blocks), len(want), blocks)
+			}
+			for i := range want {
+				if blocks[i] != want[i] {
+					t.Errorf("%s consult answer block %d = %q, want %q", tc.name, i+1, blocks[i], want[i])
+				}
+			}
+			if strings.Contains(strings.ToLower(rest[:end]), "относительные ссылки") {
+				t.Errorf("%s lists relative links among the consult answer blocks", tc.name)
+			}
+			if !strings.Contains(rest[end:], "Относительные ссылки") {
+				t.Errorf("%s does not state the relative-links requirement outside the consult answer list", tc.name)
+			}
+		})
+	}
+}
+
+func TestAnalystReleaseVersionIsSyncedAcrossManifestsAndVersionTests(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	const version = "1.7.1"
+	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
+		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
+		if got := readPluginManifestVersion(t, path); got != version {
+			t.Errorf("%s version = %q, want %q", path, got, version)
+		}
+	}
+	handoff := extractDocumentSection(t, readDocFile(t, filepath.Join(moduleRoot(t), "plugins_analyst_handoff_docs_test.go")), "\nfunc TestAnalystManifestsDeclareHandoffReleaseVersion(t *testing.T) {", "\nfunc ")
+	if !strings.Contains(handoff, `"`+version+`"`) {
+		t.Errorf("TestAnalystManifestsDeclareHandoffReleaseVersion does not pin version %q", version)
+	}
+	increment := extractDocumentSection(t, readDocFile(t, filepath.Join(moduleRoot(t), "readme_sync_and_version_bump_test.go")), "\nfunc TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {", "\nfunc ")
+	line := documentLineContaining(t, increment, `{plugin: "analyst",`)
+	if !strings.Contains(line, `version: "`+version+`"`) {
+		t.Errorf("TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions analyst case = %q, want version %q", strings.TrimSpace(line), version)
 	}
 }
 
@@ -221,6 +296,46 @@ func TestReadmesDescribeArchiveSummaryWriterContract(t *testing.T) {
 	}
 }
 
+func TestDocsIndexAndPluginAuthoringDescribeDialogueStyleContract(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+
+	rules := readDocFile(t, filepath.Join(root, ".claude", "rules", "plugin-authoring.md"))
+	consult := extractDocumentSection(t, rules, "`consult` модельно-инвокабелен", "Флаг `--no-menu` подавляет меню `consult`")
+	for _, token := range []string{
+		"меню из четырёх вариантов",
+		"`/analyst:discuss --session=<идентификатор>`",
+		"`plugins/analyst/rules/dialogue-style.md`",
+		"`RESPONSE_BEGIN`/`RESPONSE_END`",
+		"`ANSWER_BEGIN`/`ANSWER_END`",
+	} {
+		if !strings.Contains(consult, token) {
+			t.Errorf("plugin-authoring.md consult contract does not describe %q", token)
+		}
+	}
+	if strings.Contains(consult, "меню из трёх вариантов") {
+		t.Error("plugin-authoring.md still describes the three-item consult menu")
+	}
+
+	const link = "adr/0013-analyst-dialogue-style.md"
+	index := readDocFile(t, filepath.Join(root, "docs", "index.md"))
+	line := documentLineContaining(t, index, "[0013 —")
+	if !strings.Contains(line, "]("+link+")") {
+		t.Errorf("docs/index.md ADR 0013 entry does not link to the ADR: %s", line)
+	}
+	for _, token := range []string{"`rules/dialogue-style.md`", "`RESPONSE_BEGIN`/`RESPONSE_END`", "`/analyst:discuss`", "1.7.0"} {
+		if !strings.Contains(line, token) {
+			t.Errorf("docs/index.md ADR 0013 entry does not describe %q: %s", token, line)
+		}
+	}
+	info, err := os.Stat(filepath.Join(root, "docs", link))
+	if err != nil {
+		t.Errorf("docs/index.md ADR 0013 link does not resolve: %v", err)
+	} else if info.IsDir() {
+		t.Error("docs/index.md ADR 0013 link points to a directory")
+	}
+}
+
 func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
@@ -229,7 +344,7 @@ func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 		version string
 	}{
 		{plugin: "core-workflow", version: "1.18.1"},
-		{plugin: "analyst", version: "1.6.0"},
+		{plugin: "analyst", version: "1.7.1"},
 	}
 	for _, tc := range cases {
 		tc := tc
