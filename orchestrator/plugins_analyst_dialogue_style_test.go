@@ -59,6 +59,76 @@ func TestAnalystDialogueStyleRuleFileIsUTF8WithFivePractices(t *testing.T) {
 	}
 }
 
+func TestAnalystDialogueStyleDeclaresSynthesizerRestrictions(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "rules", "dialogue-style.md")
+	content := readDocFile(t, path)
+
+	rhythm := extractDocumentSection(t, content, "## 2. Естественный ритм живого ответа", "## 3. Скрытие деталей реализации")
+	for _, token := range []string{
+		"Короткий первый абзац",
+		"1–2 коротких предложения",
+		"до 20 слов",
+		"Запрет мета-фраз",
+		"Моя рекомендация от первого лица",
+		"Переходя к рискам",
+		"Вот два варианта",
+		"сразу переходи к мысли",
+		"Разговорный русский",
+		"делится по прозе",
+		"широкий свип",
+		"вердикт + хуки",
+		"обычными глаголами и понятными словами",
+	} {
+		if !strings.Contains(rhythm, token) {
+			t.Errorf("%s does not declare synthesizer rhythm restriction %q", path, token)
+		}
+	}
+
+	forks := extractDocumentSection(t, content, "## 4. Сократический диалог: 1–2 развилки за раунд", "## 5. Слои мышления поверх нового паттерна")
+	for _, token := range []string{
+		"**Вариант** — что получаем и чем рискуем",
+		"отдельным коротким буллетом",
+		"сплошным абзацем со склеенными вариантами",
+	} {
+		if !strings.Contains(forks, token) {
+			t.Errorf("%s does not declare fork bullet layout %q", path, token)
+		}
+	}
+}
+
+func TestAnalystDialogueStyleIntroDescribesSynthesizerAndWorkerMarkers(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "rules", "dialogue-style.md")
+	content := readDocFile(t, path)
+
+	intro := extractDocumentSection(t, content, "# Стиль диалога аналитика", "## 1. Роли Worker и Synthesizer")
+	for _, token := range []string{
+		"стиль живого ответа Synthesizer",
+		"контракт маркеров ответа Worker",
+		"RESPONSE_BEGIN",
+		"RESPONSE_END",
+		"ANSWER_BEGIN",
+		"ANSWER_END",
+	} {
+		if !strings.Contains(intro, token) {
+			t.Errorf("%s intro does not describe %q", path, token)
+		}
+	}
+
+	for _, removed := range []string{
+		"Смысловые ветки продолжения",
+		"1. Суть и картина мира",
+		"2. Пограничные случаи",
+		"3. Решено по умолчанию",
+		"4. Развилки",
+	} {
+		if strings.Contains(content, removed) {
+			t.Errorf("%s still declares forbidden dialogue block %q", path, removed)
+		}
+	}
+}
+
 func TestAnalystAgentIntegratesDialogueStyleRule(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "agents", "analyst.md")
