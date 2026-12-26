@@ -183,7 +183,7 @@ func TestReadmesDescribeConsultLiveAnswerInContractOrder(t *testing.T) {
 func TestAnalystReleaseVersionIsSyncedAcrossManifestsAndVersionTests(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	const version = "1.8.1"
+	const version = "1.8.2"
 	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
 		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
 		if got := readPluginManifestVersion(t, path); got != version {
@@ -357,7 +357,7 @@ func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 		version string
 	}{
 		{plugin: "core-workflow", version: "1.19.3"},
-		{plugin: "analyst", version: "1.8.1"},
+		{plugin: "analyst", version: "1.8.2"},
 	}
 	for _, tc := range cases {
 		tc := tc

@@ -344,6 +344,50 @@ func TestAnalystConsultSkillBindsWorkerSynthesisAndFourItemMenu(t *testing.T) {
 	}
 }
 
+func TestAnalystDialogueStyleDeclaresProgressiveCommitmentSteelmanningAndContrastiveExamples(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "rules", "dialogue-style.md")
+	content := readDocFile(t, path)
+
+	for _, token := range []string{
+		"Progressive Commitment",
+		"Фаза 1",
+		"Фаза 2",
+		"Фаза 3",
+		"Steelmanning",
+		"Contrastive Few-Shot",
+		"Плохо -> Хорошо",
+	} {
+		if !strings.Contains(content, token) {
+			t.Errorf("%s does not declare dialogue pattern %q", path, token)
+		}
+	}
+
+	if got := strings.Count(content, "Плохо -> Хорошо"); got != 2 {
+		t.Errorf("%s must contain exactly 2 contrastive examples, got %d", path, got)
+	}
+
+	const marker = "## 9. Contrastive Few-Shot: канцелярский отчёт и живой ответ"
+	index := strings.Index(content, marker)
+	if index < 0 {
+		t.Fatalf("%s is missing the contrastive examples section %q", path, marker)
+	}
+	examples := content[index:]
+	for _, forbidden := range []string{
+		"Смысловые ветки продолжения",
+		"1. Суть и картина мира",
+		"2. Пограничные случаи",
+		"3. Решено по умолчанию",
+		"4. Развилки",
+		".go",
+		"plugins/",
+	} {
+		if strings.Contains(examples, forbidden) {
+			t.Errorf("%s contrastive examples contain forbidden detail %q", path, forbidden)
+		}
+	}
+}
+
 func TestAnalystAdjacentSkillsKeepSingleForkDialogueLimit(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"resume", "finish", "impact-analysis", "to-task", "handoff"} {
