@@ -1,6 +1,6 @@
 {
   "name": "ml-engineering",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "ML Engineering workflow for ranking, matching systems, PySpark ETL, MLflow experiments, and Docker Compose environments",
   "author": {
     "name": "Nikolay Safonov"

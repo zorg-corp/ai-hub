@@ -3,7 +3,7 @@ name: doctrine-patterns
 description: Правила проектирования Entity, репозиториев, запросов DQL/QueryBuilder, транзакций и миграций в Doctrine ORM.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Паттерны работы с Doctrine ORM
 

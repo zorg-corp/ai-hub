@@ -356,13 +356,26 @@ env_allowlist:
 
 ---
 
+### 11. `context7` (опционально, `--context7`)
+
+Плагин интеграции удалённого MCP-сервера Context7 для получения актуальной документации библиотек, SDK и фреймворков агентами.
+
+* **MCP-сервер `context7` (HTTP):** `https://mcp.context7.com/mcp` (`.mcp.json` плагина); инструменты `mcp__plugin_context7_context7__resolve-library-id` и `mcp__plugin_context7_context7__query-docs`, при проектном подключении — `mcp__context7__*`.
+* **Переменная окружения `CONTEXT7_API_KEY` (опционально):** задаётся в окружении или `.env` и даёт повышенные лимиты запросов; без ключа действуют публичные лимиты.
+* **Приоритет источников:** документация библиотек, SDK и фреймворков — Context7; `fetch` (см. §9) — внешние спецификации, API и стандарты.
+* **Протокол вызова:** фоновый скилл `context7-usage` задаёт порядок `resolve-library-id` → `query-docs` для ролей `architect`, `coder`, `tester` и `reviewer`.
+* **Graceful degradation:** при недоступности сервера или отсутствии библиотеки факт фиксируется в отчёте, и только затем используются резервные способы.
+* **Документация плагина:** [`plugins/context7/README.md`](plugins/context7/README.md) — HTTP-сервер, состав, переменная окружения и graceful degradation.
+
+---
+
 ## Обслуживание и развитие `ai-hub`
 
 * **Валидация перед коммитом:**
   ```bash
-  ./bin/sync-plugins.sh
+  ./bin/check.sh
   ```
-  Скрипт проверяет маркетплейс и все плагины через `claude plugin validate`, сверяет равенство версий в `.claude-plugin/plugin.json` и `.cursor-plugin/plugin.json`, а также проверяет права `+x` у скриптов хуков. Синхронизацию `shared-rules/` скрипт не выполняет.
+  Гейт при наличии `claude` в `PATH` запускает `claude plugin validate` через `./bin/sync-plugins.sh`, затем обязательные шаг генератора копий общих правил `./bin/generate-shared-rules.sh --check`, `go test -count=1 ./...` и проверку пустого `gofmt -l .` в каталоге `orchestrator/`. Без `claude` CLI-шаг печатает явную строку пропуска, а флаг `./bin/check.sh --require-cli` превращает пропуск в ошибку. Чистые проверки (равенство версий пары манифестов, права `+x` у хуков, валидность `.mcp.json`) выполняют Go-тесты без `python3`. `./bin/sync-plugins.sh` — внутренний CLI-валидатор; без `claude` он возвращает `0` с предупреждением. Единственный источник общих правил — `shared-rules/agent-standards.md`; копии `plugins/*/rules/shared-standards.md` создаёт генератор `./bin/generate-shared-rules.sh`, а гейт только проверяет их на расхождение.
 * **Миграция старого рабочего пространства:** перенос артефактов из `.claude/workspace` в `.ai-workspace/` выполняет отдельный скрипт `bin/migrate-workspace.sh`. После переноса он идемпотентно очищает легаси-локи (`*.md.lock` в `tasks/` и `time-tracking/state.json.lock`), удаляя файл только при успешном неблокирующем захвате `flock`; удерживаемые файлы пропускаются с предупреждением.
 * **Флаг `--memory`:** `bin/migrate-workspace.sh --memory` идемпотентно приводит `.gitignore` к блоку правил версионирования графа знаний (`/.ai-workspace/*`, `!/.ai-workspace/memory/`, `/.ai-workspace/memory/*`, `!/.ai-workspace/memory/knowledge-graph.jsonl`), создаёт каталог `.ai-workspace/memory/` и пустой `knowledge-graph.jsonl`, если файла ещё нет. Существующий граф не перезаписывается; повторный запуск безопасен.
 

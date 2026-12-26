@@ -8,28 +8,28 @@
     {
       "name": "core-workflow",
       "source": "./plugins/core-workflow",
-      "description": "Базовый пайплайн агентов (architect, coder, tester, reviewer) и контракт путей"
+      "description": "Базовый пайплайн агентов и контракт рабочего пространства"
     },
     {
       "name": "time-tracking",
       "source": "./plugins/time-tracking",
-      "description": "Автоматический учет чистых рабочих интервалов и аналитика спринтов",
-      "version": "1.6.2"
+      "description": "Учёт чистых рабочих интервалов по задачам (work_intervals) с heartbeat активности, отсечением простоя, закрытием на SessionEnd и аналитикой спринтов",
+      "version": "1.6.3"
     },
     {
       "name": "symfony-ddd",
       "source": "./plugins/symfony-ddd",
-      "description": "Стандарты DDD/CQRS, паттерны Doctrine ORM, правила качества PHP и аудит безопасности для Symfony"
+      "description": "Стандарты DDD/CQRS, паттерны Doctrine ORM, правила качества PHP и аудит безопасности для Symfony-проектов"
     },
     {
       "name": "go-stack",
       "source": "./plugins/go-stack",
-      "description": "Стандарты разработки, concurrency, микросервисные паттерны и аудит безопасности для Go"
+      "description": "Стандарты разработки, concurrency, микросервисные паттерны и аудит безопасности для Go-проектов"
     },
     {
       "name": "frontend-ts",
       "source": "./plugins/frontend-ts",
-      "description": "Стандарты компонентной архитектуры, строгий TypeScript, работа с API и клиентский аудит безопасности"
+      "description": "Стандарты компонентной архитектуры, строгий TypeScript, работа с API/состоянием и клиентский аудит безопасности"
     },
     {
       "name": "ml-engineering",

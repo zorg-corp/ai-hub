@@ -356,16 +356,6 @@ func TestMemoryMCPConfigDeclaresStdioServer(t *testing.T) {
 func TestMemoryPluginManifestsValidateAndMatchVersions(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	if _, err := exec.LookPath("claude"); err != nil {
-		t.Fatalf("claude CLI is not available: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "claude", "plugin", "validate", "./plugins/memory")
-	cmd.Dir = root
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("claude plugin validate ./plugins/memory failed: %v\n%s", err, output)
-	}
 
 	claudeVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", "memory", ".claude-plugin", "plugin.json"))
 	cursorVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", "memory", ".cursor-plugin", "plugin.json"))
@@ -374,6 +364,17 @@ func TestMemoryPluginManifestsValidateAndMatchVersions(t *testing.T) {
 	}
 	if claudeVersion != cursorVersion {
 		t.Errorf("memory plugin versions differ: claude=%q cursor=%q", claudeVersion, cursorVersion)
+	}
+
+	if _, err := exec.LookPath("claude"); err != nil {
+		t.Skipf("claude CLI is not available, skipping plugin validate for memory: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "claude", "plugin", "validate", "./plugins/memory")
+	cmd.Dir = root
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("claude plugin validate ./plugins/memory failed: %v\n%s", err, output)
 	}
 }
 
@@ -447,21 +448,10 @@ const sequentialThinkingPackage = "@modelcontextprotocol/server-sequential-think
 func TestSequentialThinkingAndFetchPluginsValidateWithMatchingVersions(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	if _, err := exec.LookPath("claude"); err != nil {
-		t.Fatalf("claude CLI is not available: %v", err)
-	}
 	for _, plugin := range []string{"sequential-thinking", "fetch"} {
 		plugin := plugin
 		t.Run(plugin, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "claude", "plugin", "validate", "./plugins/"+plugin)
-			cmd.Dir = root
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("claude plugin validate ./plugins/%s failed: %v\n%s", plugin, err, output)
-			}
-
 			claudeVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", plugin, ".claude-plugin", "plugin.json"))
 			cursorVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", plugin, ".cursor-plugin", "plugin.json"))
 			if claudeVersion == "" || cursorVersion == "" {
@@ -469,6 +459,17 @@ func TestSequentialThinkingAndFetchPluginsValidateWithMatchingVersions(t *testin
 			}
 			if claudeVersion != cursorVersion {
 				t.Errorf("%s versions differ: claude=%q cursor=%q", plugin, claudeVersion, cursorVersion)
+			}
+
+			if _, err := exec.LookPath("claude"); err != nil {
+				t.Skipf("claude CLI is not available, skipping plugin validate for %s: %v", plugin, err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "claude", "plugin", "validate", "./plugins/"+plugin)
+			cmd.Dir = root
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("claude plugin validate ./plugins/%s failed: %v\n%s", plugin, err, output)
 			}
 		})
 	}

@@ -34,6 +34,8 @@
       "Bash(git --no-pager status -s)",
       "Bash(git --no-pager diff)",
       "Bash(git --no-pager diff --cached)",
+      "Bash(./bin/check.sh:*)",
+      "Bash(./bin/generate-shared-rules.sh:*)",
       "Read(.ai-workspace/**)",
       "Write(.ai-workspace/**)",
       "Edit(.ai-workspace/**)",

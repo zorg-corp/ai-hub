@@ -3,7 +3,7 @@ name: ml-experiment
 description: Запускает полный цикл ML-эксперимента (генерация фичей, обучение CatBoostRanker, логирование в MLflow) и сравнивает метрики NDCG/MAP с предыдущим запуском.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Проведение ML-эксперимента
 

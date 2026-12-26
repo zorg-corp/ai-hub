@@ -4,7 +4,7 @@ description: Протокол пошагового поиска первопри
 argument-hint: "[описание бага или вывод ошибки]"
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Систематический дебаггинг (Systematic Debugging)
 

@@ -49,7 +49,7 @@
 Из корня репозитория `ai-hub`:
 
 ```bash
-./bin/sync-plugins.sh
+./bin/check.sh
 claude --plugin-dir ./plugins/core-workflow
 cd orchestrator && go test -count=1 ./... && go vet ./... && gofmt -l .
 ```

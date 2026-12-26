@@ -34,12 +34,12 @@ disallowedTools: Write, Edit, Agent
    * Если изменен хотя бы один файл внутри `plugins/<plugin-name>/` — поле `version` (SemVer) увеличено синхронно в **обоих** файлах:
      * `plugins/<plugin-name>/.claude-plugin/plugin.json`
      * `plugins/<plugin-name>/.cursor-plugin/plugin.json`
-   * При добавлении/удалении папок верхнего уровня (`skills/`, `agents/`, `hooks/`) обновлены пути в `.cursor-plugin/plugin.json`.
+   * При добавлении/удалении папок верхнего уровня (`skills/`, `agents/`) обновлены пути в `.cursor-plugin/plugin.json`; cursor-манифесты объявляют только `skills` и `agents`, а хуки исполняет рантайм Claude Code.
    * При добавлении/удалении плагина обновлены `.claude-plugin/marketplace.json` и `.cursor-plugin/marketplace.json`.
 
 4. **Документация, скелет и скрипты `bin/` (`plugin-authoring.md`, пункты 5–6):**
    * При изменении списка плагинов, агентов, публичных команд (`/plugin:skill`) или скриптов `bin/` актуализирован корневой `README.md`.
-   * При добавлении нового стекового плагина с агентом `security-reviewer` он добавлен в `subagentModels` файла `project-skeleton/.claude/settings.json` и в `stack_map` скрипта `bin/init-project.sh`.
+   * При добавлении нового стекового плагина с агентом `security-reviewer` подключение выполняется ветвлением `case` в `bin/init-project.sh`; словаря `stack_map` в скрипте нет, отдельного требования к `subagentModels` для него не предъявляется.
    * Все скрипты в `bin/*.sh`, `bin/*.py` и `plugins/*/hooks/*` имеют права на запуск (`+x`).
 
 5. **MCP-плагины (`plugin-authoring.md`, пункт 8):**
@@ -50,11 +50,11 @@ disallowedTools: Write, Edit, Agent
    * При изменении пакета или команды запуска зафиксирована фактическая проверка рантайма и версии пакета с датой в `README.md`.
 
 ## Шаг 2: Автоматическая валидация
-1. Запусти из корня репозитория скрипт синхронизации и валидации:
+1. Запусти из корня репозитория локальный гейт проверок:
    ```bash
-   ./bin/sync-plugins.sh
+   ./bin/check.sh
    ```
-2. Убедись, что скрипт завершился с кодом `0` (`[OK]` по маркетплейсу и всем плагинам).
+2. Убедись, что гейт завершился с кодом `0`: `[OK]` по маркетплейсу и всем плагинам, зелёные `go test` и пустой `gofmt -l .`.
 
 ## Шаг 3: Вывод результата
 1. **Запрет на изменение файлов и Git:** Не изменяй файлы самостоятельно и не выполняй `git commit` / `git push`.

@@ -3,7 +3,7 @@ name: ts-quality
 description: Стандарты строгого TypeScript, типизация компонентов, контрактов, обработка ошибок и гигиена клиентского кода.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Стандарты качества TypeScript
 

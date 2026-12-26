@@ -3,7 +3,7 @@ name: ml-env-up
 description: Поднимает Docker-окружение для ML-матчинга (ClickHouse, PostgreSQL, Elasticsearch, Redis, MinIO, MLflow, Prefect), дожидается готовности сервисов и инициализирует схемы БД и индексы.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Запуск и инициализация ML-стенда
 

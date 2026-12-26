@@ -3,7 +3,7 @@ name: go-microservices
 description: Паттерны микросервисной архитектуры на Go: gRPC/Protobuf, брокеры сообщений, идемпотентность, Transactional Outbox и OpenTelemetry.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Микросервисные паттерны на Go
 
