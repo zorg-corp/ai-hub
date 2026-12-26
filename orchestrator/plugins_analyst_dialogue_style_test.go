@@ -90,9 +90,24 @@ func TestAnalystDialogueStyleDeclaresSynthesizerRestrictions(t *testing.T) {
 		"**Вариант** — что получаем и чем рискуем",
 		"отдельным коротким буллетом",
 		"сплошным абзацем со склеенными вариантами",
+		"Избегай ложных дихотомий",
+		"третий гибридный вариант",
+		"(Recommended)",
+		"не более 1–2",
 	} {
 		if !strings.Contains(forks, token) {
 			t.Errorf("%s does not declare fork bullet layout %q", path, token)
+		}
+	}
+
+	steelman := extractDocumentSection(t, content, "## 8. Steelmanning: сначала усиль аргумент, потом отвечай", "## 9. Contrastive Few-Shot: канцелярский отчёт и живой ответ")
+	for _, token := range []string{
+		"синхронно",
+		"до того, как Synthesizer",
+		"Не пиши промежуточные статус-отчёты о делегировании",
+	} {
+		if !strings.Contains(steelman, token) {
+			t.Errorf("%s does not declare steelmanning rule %q", path, token)
 		}
 	}
 }
@@ -132,6 +147,13 @@ func TestAnalystDialogueStyleIntroDescribesSynthesizerAndWorkerMarkers(t *testin
 func TestAnalystAgentIntegratesDialogueStyleRule(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "agents", "analyst.md")
+	content := readDocFile(t, path)
+	if !utf8.ValidString(content) {
+		t.Fatalf("%s is not valid UTF-8", path)
+	}
+	if strings.Contains(content, "\r") {
+		t.Errorf("%s must use LF line endings", path)
+	}
 	header, body := splitAnalystFrontmatter(t, path)
 	const rulePath = "${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/dialogue-style.md"
 
@@ -142,6 +164,21 @@ func TestAnalystAgentIntegratesDialogueStyleRule(t *testing.T) {
 
 	if !strings.Contains(body, "3. **Сократический диалог.**") || !strings.Contains(body, "не более 1–2") {
 		t.Errorf("%s does not replace batch questions with a 1-2 fork socratic dialogue rule", path)
+	}
+
+	workerSection := extractDocumentSection(t, body, "## Режим Worker: выжимка для главного контекста", "## Барьер записи (строго)")
+	for _, token := range []string{
+		"### Проверка встречных аргументов и разрешение противоречий",
+		"(Recommended)",
+		"1–2 развилки с последствиями",
+		"RESPONSE_BEGIN",
+		"RESPONSE_END",
+		"ANSWER_BEGIN",
+		"ANSWER_END",
+	} {
+		if !strings.Contains(workerSection, token) {
+			t.Errorf("%s does not declare %q in the worker section", path, token)
+		}
 	}
 	if !strings.Contains(body, rulePath) {
 		t.Errorf("%s dialogue rule does not reference %s", path, rulePath)
@@ -363,16 +400,16 @@ func TestAnalystDialogueStyleDeclaresProgressiveCommitmentSteelmanningAndContras
 		}
 	}
 
-	if got := strings.Count(content, "Плохо -> Хорошо"); got != 2 {
-		t.Errorf("%s must contain exactly 2 contrastive examples, got %d", path, got)
-	}
-
 	const marker = "## 9. Contrastive Few-Shot: канцелярский отчёт и живой ответ"
 	index := strings.Index(content, marker)
 	if index < 0 {
 		t.Fatalf("%s is missing the contrastive examples section %q", path, marker)
 	}
 	examples := content[index:]
+
+	if got := strings.Count(examples, "Плохо -> Хорошо"); got != 3 {
+		t.Errorf("%s section 9 must contain exactly 3 contrastive examples, got %d", path, got)
+	}
 	for _, forbidden := range []string{
 		"Смысловые ветки продолжения",
 		"1. Суть и картина мира",
@@ -407,5 +444,45 @@ func TestAnalystAdjacentSkillsKeepSingleForkDialogueLimit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAnalystTargetContractFilesAreUTF8WithMarkersAndLineFeed(t *testing.T) {
+	t.Parallel()
+	root := filepath.Dir(moduleRoot(t))
+	cases := []struct {
+		path    string
+		markers []string
+	}{
+		{
+			path:    filepath.Join(root, "plugins", "analyst", "rules", "dialogue-style.md"),
+			markers: []string{"RESPONSE_BEGIN", "RESPONSE_END", "ANSWER_BEGIN", "ANSWER_END"},
+		},
+		{
+			path:    filepath.Join(root, "plugins", "analyst", "agents", "analyst.md"),
+			markers: []string{"RESPONSE_BEGIN", "RESPONSE_END", "ANSWER_BEGIN", "ANSWER_END"},
+		},
+		{
+			path:    filepath.Join(root, "plugins", "analyst", "skills", "discuss", "SKILL.md"),
+			markers: []string{"RESPONSE_BEGIN", "RESPONSE_END"},
+		},
+		{
+			path:    filepath.Join(root, "plugins", "analyst", "skills", "consult", "SKILL.md"),
+			markers: []string{"ANSWER_BEGIN", "ANSWER_END"},
+		},
+	}
+	for _, tc := range cases {
+		content := readDocFile(t, tc.path)
+		if !utf8.ValidString(content) {
+			t.Errorf("%s is not valid UTF-8", tc.path)
+		}
+		if strings.Contains(content, "\r") {
+			t.Errorf("%s must use LF line endings", tc.path)
+		}
+		for _, marker := range tc.markers {
+			if !strings.Contains(content, marker) {
+				t.Errorf("%s does not preserve marker %q", tc.path, marker)
+			}
+		}
 	}
 }
