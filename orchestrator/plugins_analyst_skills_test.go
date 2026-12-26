@@ -235,10 +235,12 @@ func TestAnalystDiscussSkillOffersSessionControlAndHandoffMenus(t *testing.T) {
 	}
 	assertAnalystHandoffFirstMenuItem(t, "discuss", body)
 	assertAnalystSkillContains(t, "discuss", body, []string{
-		"продолжить обсуждение по вопросам выше",
-		"(recommended — если остались критичные развилки)",
-		"/analyst:impact-analysis",
-		"/analyst:hypothesis",
+		"1–2 смысловых вопроса",
+		"как двигаемся дальше?",
+		"продолжить обсуждение и разобрать детали (recommended)",
+		"углубиться в пограничные случаи и риски",
+		"всё понятно, фиксируем итог (/analyst:finish)",
+		"задать свой вопрос",
 		"/analyst:finish",
 		"не предлагай",
 		"/analyst:memory-sync` → `/analyst:to-task",
@@ -250,6 +252,12 @@ func TestAnalystDiscussSkillOffersSessionControlAndHandoffMenus(t *testing.T) {
 		"`skill(skill=\"analyst:handoff\")`",
 		"`--sprint=<id>`",
 	})
+	step3 := extractDocumentSection(t, body, "## Шаг 3: Интерактивные вопросы через AskUserQuestion", "## Шаг 4: Живой цикл продолжения")
+	for _, removed := range []string{"/analyst:impact-analysis", "/analyst:hypothesis"} {
+		if strings.Contains(step3, removed) {
+			t.Errorf("discuss Step 3 still offers %s in the dialogue round", removed)
+		}
+	}
 }
 
 func TestAnalystDiscussSkillForbidsDirectCreateTaskSuggestion(t *testing.T) {
@@ -401,4 +409,48 @@ func TestAnalystSkillsDegradeWithoutMCP(t *testing.T) {
 			assertAnalystSkillContains(t, name, body, tokens)
 		})
 	}
+}
+
+func TestAnalystDiscussStep3AsksMeaningfulQuestionsAndNavigation(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "discuss")
+	step3 := extractDocumentSection(t, body, "## Шаг 3: Интерактивные вопросы через AskUserQuestion", "## Шаг 4: Живой цикл продолжения")
+	assertAnalystSkillContains(t, "discuss", step3, []string{
+		"1–2 смысловых вопроса по сути задачи",
+		"как двигаемся дальше?",
+		"продолжить обсуждение и разобрать детали (recommended)",
+		"углубиться в пограничные случаи и риски",
+		"всё понятно, фиксируем итог (/analyst:finish)",
+	})
+}
+
+func TestAnalystDiscussSkillPreservesWriteBarrierAndDialogueLoopSteps(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "discuss")
+
+	barrier := extractDocumentSection(t, body, "## Барьер записи главного контекста (строго)", "## Область применения `Skill`")
+	assertAnalystSkillContains(t, "discuss", barrier, []string{
+		"не создавай файлы сам",
+		"единственное исключение — материализация `summary.md`",
+		"`write` и `edit` разрешены ровно для одного файла — `summary.md`",
+	})
+
+	step4 := extractDocumentSection(t, body, "## Шаг 4: Живой цикл продолжения", "## Шаг 5: Материализация summary.md в главном контексте")
+	assertAnalystSkillContains(t, "discuss", step4, []string{
+		"не проси вводить команду заново",
+		"режиме `continue`",
+	})
+
+	step5 := extractDocumentSection(t, body, "## Шаг 5: Материализация summary.md в главном контексте", "## Шаг 6: Ответ пользователю")
+	assertAnalystSkillContains(t, "discuss", step5, []string{
+		"валидируй путь",
+		"summary.md",
+		"не пиши файл",
+	})
+
+	step6 := extractDocumentSection(t, body, "## Шаг 6: Ответ пользователю", "## Graceful degradation")
+	assertAnalystSkillContains(t, "discuss", step6, []string{
+		"прямой вызов `/core-workflow:create-task` не предлагай",
+		"/analyst:to-task",
+	})
 }

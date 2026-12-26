@@ -1,6 +1,6 @@
 {
   "name": "symfony-ddd",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "Стандарты DDD/CQRS, паттерны Doctrine ORM, правила качества PHP и аудит безопасности для Symfony-проектов",
   "author": {
     "name": "Core Team"

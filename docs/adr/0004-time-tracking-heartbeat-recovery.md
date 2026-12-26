@@ -1,7 +1,7 @@
 # 4. Учёт времени: heartbeat активности, ленивый recovery простоя и возобновление на событиях активности
 
 * **Дата:** 2026-12-22
-* **Статус:** Amended by 0005-lock-files-centralization.md
+* **Статус:** Accepted; amended by 0005
 * **Затрагиваемые компоненты / модули (`app_id`):** `plugins/time-tracking/hooks/track-intervals.py`, `plugins/time-tracking/hooks/hooks.json`, `plugins/time-tracking/skills/sprint-stats/scripts/calc_stats.py` (контракт не меняется)
 
 ## Контекст (Context)

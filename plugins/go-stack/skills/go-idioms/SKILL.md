@@ -3,7 +3,7 @@ name: go-idioms
 description: Базовые идиомы Go: обработка ошибок, context.Context, проектирование интерфейсов, структура пакетов и table-driven тесты.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Идиомы и стандарты разработки на Go
 

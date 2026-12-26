@@ -253,6 +253,49 @@ func TestArchiveSprintSkillMovesTargetSprintAnalysis(t *testing.T) {
 	}
 }
 
+func TestArchiveSprintSkillRequiresSummaryMarkersFromArchitect(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "core-workflow", "skills", "archive-sprint", "SKILL.md")
+	body := readDocFile(t, path)
+	step := extractDocumentSection(t, body, "## Шаг 2", "## Шаг 3")
+
+	for _, token := range []string{
+		"`SUMMARY_BEGIN`",
+		"`SUMMARY_END`",
+		"не создаёт и не записывает файл",
+		"Запрещено создавать директорию архива и записывать `summary/*.md`",
+		"главный контекст `archive-sprint`",
+		"`Write`",
+		"archive/YYYY-MM_<sprint-id>/",
+		"блок между ними пуст",
+		"останови архивацию",
+		"не переноси задачи, отчёты",
+		"пустой `summary.md`",
+		"строго до Шага 3",
+	} {
+		if !strings.Contains(step, token) {
+			t.Errorf("%s Step 2 does not declare %q", path, token)
+		}
+	}
+
+	if strings.Contains(step, "Создать директорию архива и сформировать") {
+		t.Errorf("%s Step 2 still lets the subagent create the archive directory", path)
+	}
+
+	markerIndex := strings.Index(step, "извлеки блок между строками")
+	writeIndex := strings.Index(step, "запиши извлечённый блок")
+	step3Index := strings.Index(step, "строго до Шага 3")
+	if markerIndex < 0 || writeIndex < 0 || step3Index < 0 {
+		t.Fatalf("%s Step 2 is missing marker, write or ordering wording", path)
+	}
+	if markerIndex >= writeIndex {
+		t.Errorf("%s Step 2 writes summary.md before validating the marker block", path)
+	}
+	if writeIndex >= step3Index {
+		t.Errorf("%s Step 2 does not order the summary.md write before Step 3", path)
+	}
+}
+
 func TestArchiveSprintSkillDegradesWithoutMemoryAndKeepsStatementsAndLocks(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "core-workflow", "skills", "archive-sprint", "SKILL.md")

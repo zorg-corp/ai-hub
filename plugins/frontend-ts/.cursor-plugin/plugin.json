@@ -1,6 +1,6 @@
 {
   "name": "frontend-ts",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "Стандарты компонентной архитектуры, строгий TypeScript, работа с API/состоянием и клиентский аудит безопасности",
   "author": {
     "name": "Nikolay Safonov"

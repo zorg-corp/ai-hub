@@ -185,16 +185,6 @@ func TestAnalystTemplatesDeclareRequiredFrontmatter(t *testing.T) {
 func TestAnalystPluginManifestsValidateAndMatchVersions(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	if _, err := exec.LookPath("claude"); err != nil {
-		t.Fatalf("claude CLI is not available: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "claude", "plugin", "validate", "./plugins/analyst")
-	cmd.Dir = root
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("claude plugin validate ./plugins/analyst failed: %v\n%s", err, output)
-	}
 
 	claudeVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", "analyst", ".claude-plugin", "plugin.json"))
 	cursorVersion := readPluginManifestVersion(t, filepath.Join(root, "plugins", "analyst", ".cursor-plugin", "plugin.json"))
@@ -203,6 +193,17 @@ func TestAnalystPluginManifestsValidateAndMatchVersions(t *testing.T) {
 	}
 	if claudeVersion != cursorVersion {
 		t.Errorf("analyst plugin versions differ: claude=%q cursor=%q", claudeVersion, cursorVersion)
+	}
+
+	if _, err := exec.LookPath("claude"); err != nil {
+		t.Skipf("claude CLI is not available, skipping plugin validate for analyst: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "claude", "plugin", "validate", "./plugins/analyst")
+	cmd.Dir = root
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("claude plugin validate ./plugins/analyst failed: %v\n%s", err, output)
 	}
 }
 

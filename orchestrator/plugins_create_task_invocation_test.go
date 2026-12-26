@@ -44,8 +44,8 @@ func TestCreateTaskSkillFrontmatterIsModelInvocable(t *testing.T) {
 			t.Errorf("%s argument-hint %q does not document %q", path, hint, flag)
 		}
 	}
-	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion" {
-		t.Errorf("%s allowed-tools = %q, want %q", path, got, "Agent, AskUserQuestion")
+	if got := fmt.Sprint(metadata["allowed-tools"]); got != "Agent, AskUserQuestion, Skill" {
+		t.Errorf("%s allowed-tools = %q, want %q", path, got, "Agent, AskUserQuestion, Skill")
 	}
 	if value, ok := metadata["disable-model-invocation"]; ok {
 		t.Errorf("%s must stay model-invocable, but declares disable-model-invocation: %v", path, value)
@@ -61,11 +61,28 @@ func TestCreateTaskSkillStageOneMenuGatesTaskSlicing(t *testing.T) {
 		"вернул отчёт-план",
 		"Утвердить план и нарезать задачи (Recommended)",
 		"Ответить на открытые вопросы / внести правки",
+		"Отправить план аналитику (/analyst:consult)",
 		"Остановиться на отчёте-плане",
-		"Продублируй вопрос и все три варианта обычным текстом",
+		"Продублируй вопрос и все четыре варианта обычным текстом",
+		"`--no-menu --plan <путь отчёта-плана>`",
+		"/analyst:consult --no-menu --plan",
+		"без слота эскалации (три варианта",
 		"отчёт-план → меню Шага 4 → Этап 2",
 		"без создания файлов задач",
 	})
+	assertCreateTaskSkillContains(t, "stage-one escalation", section, []string{
+		"закрытого перечня из трёх скиллов",
+		"`analyst:consult` (этот шаг)",
+		"`core-workflow:run-sprint` и `core-workflow:run-task` (Шаг 6)",
+	})
+	if strings.Contains(section, "исключительно для `analyst:consult`") {
+		t.Errorf("create-task stage-one escalation keeps the obsolete single-skill restriction")
+	}
+	assertCreateTaskSkillContains(t, "menu composition", body, []string{
+		"Состав меню Шага 4 фиксирован: четыре варианта, а после fallback `Skill` — три",
+		"закрытого перечня из трёх скиллов",
+	})
+
 	stageOne := strings.Index(body, "## Шаг 4:")
 	stageTwo := strings.Index(body, "## Шаг 5:")
 	if stageOne < 0 || stageTwo < 0 || stageOne >= stageTwo {
@@ -73,7 +90,7 @@ func TestCreateTaskSkillStageOneMenuGatesTaskSlicing(t *testing.T) {
 	}
 }
 
-func TestCreateTaskSkillPostSliceMenuPrintsRunnerCommands(t *testing.T) {
+func TestCreateTaskSkillPostSliceMenuLaunchesPipeline(t *testing.T) {
 	t.Parallel()
 	path := createTaskSkillPath(t)
 	_, body := splitAnalystFrontmatter(t, path)
@@ -82,10 +99,12 @@ func TestCreateTaskSkillPostSliceMenuPrintsRunnerCommands(t *testing.T) {
 		"Запустить весь спринт: /core-workflow:run-sprint <sprint-id> (Recommended)",
 		"Запустить первую задачу: /core-workflow:run-task <sprint-id>/<NNNN>",
 		"Завершить без запуска (проверю задачи вручную)",
-		"Продублируй сводный список задач и все три варианта обычным текстом",
-		"напечатай готовую копируемую команду",
+		"`Skill(skill=\"core-workflow:run-sprint\", args=\"<sprint-id>\")`",
+		"`Skill(skill=\"core-workflow:run-task\", args=\"<sprint-id>/<NNNN>\")`",
+		"минимальный номер среди созданных в этой нарезке задач",
+		"не повторяй меню запуска",
+		"напечатай копируемую команду запуска с фактическими идентификаторами",
 		"В режиме `--quick` используй это же меню",
-		"`Skill` не входит в `allowed-tools`",
 	})
 }
 
@@ -101,6 +120,9 @@ func TestCreateTaskSkillHonorsWriteGateAndHeadlessFallback(t *testing.T) {
 		"без вызова инструмента",
 		"не жди ответа",
 		"без файлов задач в очереди",
+		"меню Шага 6 выводится только текстом",
+		"не вызывай `Skill` и не жди ответа",
+		"копируемые команды запуска с фактическими идентификаторами",
 	})
 	gateIndex := strings.Index(body, "## Write-Gate и границы записи")
 	if gateIndex < 0 {
@@ -112,6 +134,8 @@ func TestCreateTaskSkillHonorsWriteGateAndHeadlessFallback(t *testing.T) {
 		"гарантирует отсутствие новых файлов в очереди",
 		"не получает `Write`/`Edit`",
 		"текстовый дубль обязателен",
+		"не создаёт и не изменяет файлы задач и их статусы",
+		"`allowed-tools` остаётся `Agent, AskUserQuestion, Skill`",
 	})
 }
 

@@ -3,7 +3,7 @@ name: go-concurrency
 description: Правила безопасной конкурентности в Go: управление жизненным циклом горутин, каналы, errgroup, мьютексы и graceful shutdown.
 ---
 
-Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT}/rules/shared-standards.md`.
+Перед началом работы обязательно прочитай и строго соблюдай общие стандарты из файла `${CLAUDE_PLUGIN_ROOT:-$CURSOR_PLUGIN_ROOT}/rules/shared-standards.md`.
 
 # Безопасная конкурентность в Go (Concurrency)
 
