@@ -36,10 +36,8 @@ func noteRowStatus(t *testing.T, document string, id string) string {
 func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	readme := readDocFile(t, filepath.Join(root, "README.md"))
-	analystReadme := readDocFile(t, filepath.Join(root, "plugins", "analyst", "README.md"))
-	analystSection := extractDocumentSection(t, readme, "### 10. `analyst`", "\n---\n")
-	analystEscalation := extractDocumentSection(t, analystReadme, "## Эскалация из `core-workflow`", "## Текущая сессия и интерактивный диалог")
+	pluginsDoc := readDocFile(t, filepath.Join(root, "docs", "plugins.md"))
+	analystSection := extractDocumentSection(t, pluginsDoc, "## analyst", "## context7")
 
 	cases := []struct {
 		name     string
@@ -47,7 +45,7 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 		tokens   []string
 	}{
 		{
-			name:     "root-readme-consult",
+			name:     "plugins-doc-consult",
 			document: analystSection,
 			tokens: []string{
 				"выжимки Worker",
@@ -56,52 +54,35 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 				"без канцелярских заголовков и номеров строк",
 				"`RESPONSE_BEGIN`/`RESPONSE_END`",
 				"меню из четырёх вариантов",
+				"переходом в живое обсуждение `/analyst:discuss`",
 				"`--no-menu`",
 				"исключительно для `core-workflow:create-task`",
 			},
 		},
 		{
-			name:     "analyst-readme-consult",
-			document: documentLineContaining(t, analystReadme, "| `/analyst:consult` |"),
-			tokens: []string{
-				"короткий живой разговорный ответ",
-				"`ANSWER_BEGIN`/`ANSWER_END`",
-				"без канцелярских заголовков и номеров строк",
-				"меню из четырёх вариантов",
-				"переход в живое обсуждение `/analyst:discuss`",
-				"`--no-menu`",
-				"строго для `core-workflow:create-task`",
-			},
-		},
-		{
-			name:     "root-readme-sprint-status",
-			document: documentLineContaining(t, readme, "`/core-workflow:sprint-status"),
+			name:     "plugins-doc-sprint-status",
+			document: documentLineContaining(t, pluginsDoc, "`/core-workflow:sprint-status"),
 			tokens:   []string{"read-only по задачам и отчётам", "`notes.md`", "`/analyst:consult`", "четырёх вариантов"},
 		},
 		{
-			name:     "analyst-readme-sprint-status",
-			document: documentLineContaining(t, analystEscalation, "- `sprint-status`"),
+			name:     "analyst-docs-sprint-status",
+			document: documentLineContaining(t, analystSection, "`sprint-status` — тот же условный набор"),
 			tokens:   []string{"четырёх вариантов", "--report", "`--task`"},
 		},
 		{
-			name:     "root-readme-escalation",
+			name:     "plugins-doc-escalation",
 			document: documentLineContaining(t, analystSection, "Эскалация из `core-workflow`"),
 			tokens:   []string{"`create-task`", "`run-task`", "`run-sprint`", "`sprint-status`", "`--no-menu`", "шаг продолжается без ошибки"},
 		},
 		{
-			name:     "analyst-readme-escalation",
-			document: analystEscalation,
-			tokens:   []string{"`create-task`", "`run-task`", "`run-sprint`", "`sprint-status`", "`--no-menu`", "шаг продолжается без ошибки"},
+			name:     "analyst-docs-escalation",
+			document: extractDocumentSection(t, pluginsDoc, "**Эскалация из `core-workflow`:**", "\n* **Артефакты и архивы:**"),
+			tokens:   []string{"`create-task`", "`run-task`", "`run-sprint`", "`sprint-status`", "`--no-menu`", "шаг продолжается без ошибки", "--report", "`--task`"},
 		},
 		{
-			name:     "root-readme-pointer-writers",
+			name:     "plugins-doc-pointer-writers",
 			document: documentLineContaining(t, analystSection, "Текущая сессия и диалог"),
 			tokens:   []string{"`/analyst:discuss`", "`/analyst:finish`", "`/analyst:resume`", "`/analyst:impact-analysis`", "`/analyst:consult`", "`/analyst:to-task`", "`/analyst:status` только читает"},
-		},
-		{
-			name:     "analyst-readme-pointer-writers",
-			document: documentLineContaining(t, analystReadme, "Указатель обновляют"),
-			tokens:   []string{"`discuss`", "`finish`", "`resume`", "`impact-analysis`", "`consult`", "`to-task`", "`status` только читает"},
 		},
 	}
 
@@ -132,8 +113,7 @@ func TestReadmesDescribeConsultLiveAnswerInContractOrder(t *testing.T) {
 		path   string
 		marker string
 	}{
-		{name: "root-readme", path: filepath.Join(root, "README.md"), marker: "`consult` — модельно-инвокабельный one-shot"},
-		{name: "analyst-readme", path: filepath.Join(root, "plugins", "analyst", "README.md"), marker: "| `/analyst:consult` |"},
+		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins.md"), marker: "`consult` — модельно-инвокабельный one-shot"},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -183,7 +163,7 @@ func TestReadmesDescribeConsultLiveAnswerInContractOrder(t *testing.T) {
 func TestAnalystReleaseVersionIsSyncedAcrossManifestsAndVersionTests(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	const version = "1.8.3"
+	const version = "1.8.4"
 	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
 		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
 		if got := readPluginManifestVersion(t, path); got != version {
@@ -205,7 +185,7 @@ func TestReadmesUseFallbackWordingAndRunSprintTaskEscalation(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
 
-	for _, rel := range []string{"README.md", filepath.Join("plugins", "analyst", "README.md"), filepath.Join("project-skeleton", "AGENTS.md")} {
+	for _, rel := range []string{filepath.Join("docs", "plugins.md"), filepath.Join("project-skeleton", "AGENTS.md")} {
 		document := readDocFile(t, filepath.Join(root, rel))
 		if !strings.Contains(document, "шаг продолжается без ошибки") {
 			t.Errorf("%s does not use the fallback wording", rel)
@@ -220,8 +200,8 @@ func TestReadmesUseFallbackWordingAndRunSprintTaskEscalation(t *testing.T) {
 		path   string
 		marker string
 	}{
-		{name: "root-readme", path: filepath.Join(root, "README.md"), marker: "`/core-workflow:run-sprint [sprint-id]`"},
-		{name: "analyst-readme", path: filepath.Join(root, "plugins", "analyst", "README.md"), marker: "- `run-sprint`"},
+		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins.md"), marker: "`/core-workflow:run-sprint [sprint-id]`"},
+		{name: "analyst-docs-escalation", path: filepath.Join(root, "docs", "plugins.md"), marker: "`run-sprint` — дедлок зависимостей"},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -292,8 +272,8 @@ func TestSprintReportResolvesNote04AndKeepsNote09AsTechDebt(t *testing.T) {
 func TestReadmesDescribeArchiveSummaryWriterContract(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	readme := readDocFile(t, filepath.Join(root, "README.md"))
-	line := documentLineContaining(t, readme, "`/core-workflow:archive-sprint [sprint-id]`")
+	pluginsDoc := readDocFile(t, filepath.Join(root, "docs", "plugins.md"))
+	line := documentLineContaining(t, pluginsDoc, "`/core-workflow:archive-sprint [sprint-id]`")
 
 	for _, token := range []string{
 		"субагент `architect`",
@@ -356,8 +336,8 @@ func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 		plugin  string
 		version string
 	}{
-		{plugin: "core-workflow", version: "1.19.4"},
-		{plugin: "analyst", version: "1.8.3"},
+		{plugin: "core-workflow", version: "1.19.5"},
+		{plugin: "analyst", version: "1.8.4"},
 	}
 	for _, tc := range cases {
 		tc := tc

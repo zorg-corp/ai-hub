@@ -62,20 +62,21 @@ func TestReadmesDocumentPlanContracts(t *testing.T) {
 		required []string
 	}{
 		{
-			name: "orchestrator readme",
-			path: filepath.Join(packageDirectory, "..", "..", "README.md"),
-			required: append(append([]string(nil), common...),
-				"`plan.TaskSource`",
-				"`plan.EventLog`",
-				"`plan.Agent`",
-			),
-		},
-		{
-			name: "root readme",
-			path: filepath.Join(packageDirectory, "..", "..", "..", "README.md"),
+			name: "docs orchestrator",
+			path: filepath.Join(packageDirectory, "..", "..", "..", "docs", "orchestrator.md"),
 			required: append(append([]string(nil), common...),
 				"порты `TaskSource`, `EventLog`, `Agent`",
 			),
+		},
+		{
+			name: "orchestrator readme",
+			path: filepath.Join(packageDirectory, "..", "..", "README.md"),
+			required: []string{
+				"internal/plan",
+				"`plan.TaskSource`",
+				"`plan.EventLog`",
+				"`plan.Agent`",
+			},
 		},
 	}
 	for _, document := range documents {
@@ -102,7 +103,7 @@ func readReadmeFile(t *testing.T) string {
 	if !ok {
 		t.Fatal("resolve test file path")
 	}
-	path := filepath.Join(filepath.Dir(file), "..", "..", "README.md")
+	path := filepath.Join(filepath.Dir(file), "..", "..", "..", "docs", "orchestrator.md")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)

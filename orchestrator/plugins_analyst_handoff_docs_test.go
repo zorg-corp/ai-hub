@@ -80,18 +80,18 @@ func TestAnalystReadmesDescribeHandoffMenuAutostart(t *testing.T) {
 		extra []string
 	}{
 		{
-			name:  "root-readme",
-			path:  filepath.Join(root, "README.md"),
-			start: "### 10. `analyst`",
-			end:   "\n---\n",
+			name:  "plugins-doc",
+			path:  filepath.Join(root, "docs", "plugins.md"),
+			start: "## analyst",
+			end:   "## context7",
 			extra: []string{"Модельно-инвокабельный `handoff`", "запускается через `Skill` из меню"},
 		},
 		{
-			name:  "analyst-readme",
-			path:  filepath.Join(root, "plugins", "analyst", "README.md"),
-			start: "## Handoff в разработку",
-			end:   "## Опциональные MCP",
-			extra: []string{"`/analyst:handoff` модельно-инвокабельный", "сразу после выбора пользователя"},
+			name:  "analyst-docs-section",
+			path:  filepath.Join(root, "docs", "plugins.md"),
+			start: "**Скиллы (`/analyst:<skill>`):**",
+			end:   "**Эскалация из `core-workflow`:**",
+			extra: []string{"Модельно-инвокабельный `handoff`", "запускается через `Skill` из меню"},
 		},
 	}
 	for _, tc := range cases {
@@ -122,8 +122,8 @@ func TestAnalystManifestsDeclareHandoffReleaseVersion(t *testing.T) {
 	root := filepath.Dir(moduleRoot(t))
 	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
 		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
-		if got := readPluginManifestVersion(t, path); got != "1.8.3" {
-			t.Errorf("%s version = %q, want %q", path, got, "1.8.3")
+		if got := readPluginManifestVersion(t, path); got != "1.8.4" {
+			t.Errorf("%s version = %q, want %q", path, got, "1.8.4")
 		}
 	}
 }

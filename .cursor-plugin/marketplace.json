@@ -15,7 +15,7 @@
       "name": "time-tracking",
       "source": "./plugins/time-tracking",
       "description": "Учёт чистых рабочих интервалов по задачам (work_intervals) с heartbeat активности, отсечением простоя, закрытием на SessionEnd и аналитикой спринтов",
-      "version": "1.6.3",
+      "version": "1.6.5",
       "defaultEnabled": false
     },
     {
@@ -46,7 +46,7 @@
       "name": "context7",
       "source": "./plugins/context7",
       "description": "Интеграция MCP Context7 для получения актуальной документации библиотек, SDK и фреймворков агентами",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "defaultEnabled": false
     },
     {

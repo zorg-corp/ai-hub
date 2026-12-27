@@ -91,7 +91,7 @@ func TestMarketplacesRegisterAnalyticsPlugins(t *testing.T) {
 func TestContext7VersionMatchesPluginManifests(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	const wantVersion = "1.0.2"
+	const wantVersion = "1.0.3"
 
 	manifests := []string{
 		".claude-plugin/marketplace.json",

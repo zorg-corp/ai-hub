@@ -416,21 +416,22 @@ func TestMemoryMCPConfigResolvesGraphPathWithoutWorkspaceRoot(t *testing.T) {
 func TestMemoryDocsDescribeDegradationWithoutAnalyst(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
+	const docsSectionName = "docs/plugins.md (раздел memory)"
 	documents := map[string]string{
-		"README.md":                    readDocFile(t, filepath.Join(root, "plugins", "memory", "README.md")),
+		docsSectionName:                docsPluginSection(t, root, "memory"),
 		"skills/memory-usage/SKILL.md": readDocFile(t, filepath.Join(root, "plugins", "memory", "skills", "memory-usage", "SKILL.md")),
 	}
 	for name, content := range documents {
 		lower := strings.ToLower(content)
 		if strings.Contains(lower, "analyst") {
-			t.Errorf("plugins/memory/%s references analyst", name)
+			t.Errorf("%s references analyst", name)
 		}
 		if !strings.Contains(lower, "graceful degradation") {
-			t.Errorf("plugins/memory/%s does not describe graceful degradation", name)
+			t.Errorf("%s does not describe graceful degradation", name)
 		}
 	}
-	if !strings.Contains(strings.ToLower(documents["README.md"]), "без графа") {
-		t.Error("plugins/memory/README.md does not describe working without the knowledge graph")
+	if !strings.Contains(strings.ToLower(documents[docsSectionName]), "без графа") {
+		t.Error("docs/plugins.md memory section does not describe working without the knowledge graph")
 	}
 	if !strings.Contains(strings.ToLower(documents["skills/memory-usage/SKILL.md"]), "без mcp") {
 		t.Error("plugins/memory/skills/memory-usage/SKILL.md does not describe working without MCP")
@@ -529,10 +530,10 @@ func TestSequentialThinkingAndFetchReadmesDocumentRuntimesAndFallback(t *testing
 		tc := tc
 		t.Run(tc.plugin, func(t *testing.T) {
 			t.Parallel()
-			readme := strings.ToLower(readDocFile(t, filepath.Join(root, "plugins", tc.plugin, "README.md")))
+			section := strings.ToLower(docsPluginSection(t, root, tc.plugin))
 			for _, keyword := range tc.keywords {
-				if !strings.Contains(readme, strings.ToLower(keyword)) {
-					t.Errorf("plugins/%s/README.md does not document %q", tc.plugin, keyword)
+				if !strings.Contains(section, strings.ToLower(keyword)) {
+					t.Errorf("docs/plugins.md %s section does not document %q", tc.plugin, keyword)
 				}
 			}
 		})

@@ -11,7 +11,7 @@ import (
 func TestReadmeDocumentedContracts(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	readme := readDocFile(t, filepath.Join(root, "README.md"))
+	orchestratorDoc := readDocFile(t, filepath.Join(root, "docs", "orchestrator.md"))
 
 	sections := []string{
 		"### Команды и флаги",
@@ -20,8 +20,8 @@ func TestReadmeDocumentedContracts(t *testing.T) {
 		"### Ограничения MVP",
 	}
 	for _, section := range sections {
-		if !strings.Contains(readme, section) {
-			t.Errorf("README.md is missing section %q", section)
+		if !strings.Contains(orchestratorDoc, section) {
+			t.Errorf("docs/orchestrator.md is missing section %q", section)
 		}
 	}
 
@@ -35,8 +35,8 @@ func TestReadmeDocumentedContracts(t *testing.T) {
 		"сетевых адаптеров",
 	}
 	for _, token := range tokens {
-		if !strings.Contains(readme, token) {
-			t.Errorf("README.md does not describe %q", token)
+		if !strings.Contains(orchestratorDoc, token) {
+			t.Errorf("docs/orchestrator.md does not describe %q", token)
 		}
 	}
 
@@ -95,26 +95,30 @@ func TestDocsUsePrefixedExecStepInvocation(t *testing.T) {
 	t.Parallel()
 	module := moduleRoot(t)
 	root := filepath.Dir(module)
+	gettingStarted := filepath.Join(root, "docs", "getting-started.md")
 	documents := []string{
 		filepath.Join(root, "README.md"),
 		filepath.Join(root, "docs", "index.md"),
+		gettingStarted,
 		filepath.Join(module, "README.md"),
 	}
 
-	invocations := 0
+	gettingStartedInvocations := 0
 	for _, path := range documents {
 		for _, line := range strings.Split(readDocFile(t, path), "\n") {
 			if !strings.Contains(line, "exec-step") || !strings.Contains(line, "--role") {
 				continue
 			}
-			invocations++
+			if path == gettingStarted {
+				gettingStartedInvocations++
+			}
 			if !strings.Contains(line, "/core-workflow:exec-step") {
 				t.Errorf("%s documents an invocation without the /core-workflow: prefix: %s", path, strings.TrimSpace(line))
 			}
 		}
 	}
-	if invocations == 0 {
-		t.Error("documentation does not show a /core-workflow:exec-step invocation")
+	if gettingStartedInvocations == 0 {
+		t.Error("docs/getting-started.md does not show a /core-workflow:exec-step --role invocation")
 	}
 }
 

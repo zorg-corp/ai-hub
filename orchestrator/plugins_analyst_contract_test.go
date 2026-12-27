@@ -209,40 +209,33 @@ func TestAnalystPluginManifestsValidateAndMatchVersions(t *testing.T) {
 
 func TestAnalystReadmeDocumentsRoleSkillsArtifactsAndMCP(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(filepath.Dir(moduleRoot(t)), "plugins", "analyst", "README.md")
-	readme := readDocFile(t, path)
-	lower := strings.ToLower(readme)
+	root := filepath.Dir(moduleRoot(t))
+	section := docsPluginSection(t, root, "analyst")
+	lower := strings.ToLower(section)
 
-	for _, section := range []string{"## скиллы", "## артефакты", "## опциональные mcp", "## graceful degradation"} {
-		if !strings.Contains(lower, section) {
-			t.Errorf("%s is missing section %q", path, section)
+	for _, heading := range []string{"**скиллы", "**артефакты", "**опциональные mcp", "**graceful degradation"} {
+		if !strings.Contains(lower, heading) {
+			t.Errorf("docs/plugins.md analyst section is missing %q", heading)
 		}
 	}
 	for _, role := range []string{"аналитик", "вне конвейера", "coder", "tester", "reviewer"} {
 		if !strings.Contains(lower, role) {
-			t.Errorf("%s does not describe analyst role outside the pipeline (%q)", path, role)
+			t.Errorf("docs/plugins.md analyst section does not describe analyst role outside the pipeline (%q)", role)
 		}
 	}
 	for _, skill := range []string{"/analyst:discuss", "/analyst:finish", "/analyst:handoff", "/analyst:hypothesis", "/analyst:impact-analysis", "/analyst:to-task"} {
 		if !strings.Contains(lower, skill) {
-			t.Errorf("%s does not document skill %q", path, skill)
+			t.Errorf("docs/plugins.md analyst section does not document skill %q", skill)
 		}
-	}
-	skillsSection := strings.ToLower(extractDocumentSection(t, readme, "## Скиллы", "## Артефакты"))
-	if !strings.Contains(skillsSection, "/analyst:handoff") {
-		t.Errorf("%s skills section does not document /analyst:handoff", path)
-	}
-	if !strings.Contains(skillsSection, "/analyst:finish") {
-		t.Errorf("%s skills section does not document /analyst:finish", path)
 	}
 	for _, artifact := range []string{"сесси", "гипотез", "черновик", "core-workflow:workspace-paths"} {
 		if !strings.Contains(lower, artifact) {
-			t.Errorf("%s does not document artifact type %q", path, artifact)
+			t.Errorf("docs/plugins.md analyst section does not document artifact type %q", artifact)
 		}
 	}
 	for _, server := range []string{"memory", "sequential-thinking", "fetch", "context7", "mcp__postgres__", "mcp__clickhouse__"} {
 		if !strings.Contains(lower, server) {
-			t.Errorf("%s does not document optional MCP server %q", path, server)
+			t.Errorf("docs/plugins.md analyst section does not document optional MCP server %q", server)
 		}
 	}
 }
