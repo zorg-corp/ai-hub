@@ -424,6 +424,41 @@ func TestAnalystDiscussStep3AsksMeaningfulQuestionsAndNavigation(t *testing.T) {
 	})
 }
 
+func TestAnalystDiscussSkillSynchronouslyReadsFilesAndOffersHybridCompromise(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "discuss")
+
+	continueMode := extractDocumentSection(t, body, "Режим continue:", "Режим finish:")
+	assertAnalystSkillContains(t, "discuss", continueMode, []string{
+		"релевантные файлы репозитория",
+		"в этом же ходе",
+		"гибридный компромисс",
+		"(Recommended)",
+	})
+
+	step3 := extractDocumentSection(t, body, "## Шаг 3: Интерактивные вопросы через AskUserQuestion", "## Шаг 4: Живой цикл продолжения")
+	assertAnalystSkillContains(t, "discuss", step3, []string{
+		"промежуточные статус-отчёты о делегировании",
+		"синхронно",
+		`Agent(subagent_type="analyst:analyst")`,
+		"до синтеза ответа пользователю",
+	})
+}
+
+func TestAnalystConsultSkillAnswersSynchronouslyWithoutDelegationAnnouncements(t *testing.T) {
+	t.Parallel()
+	_, body := readAnalystSkill(t, "consult")
+
+	step4 := extractDocumentSection(t, body, "## Шаг 4: Синтез живого ответа", "## Шаг 5:")
+	assertAnalystSkillContains(t, "consult", step4, []string{
+		"анонсом делегирования",
+		"синхронно на Шаге 2",
+		"готовый вывод",
+		"компромиссное решение `(Recommended)`",
+		"не более 1–2 развилок",
+	})
+}
+
 func TestAnalystDiscussSkillPreservesWriteBarrierAndDialogueLoopSteps(t *testing.T) {
 	t.Parallel()
 	_, body := readAnalystSkill(t, "discuss")

@@ -1,7 +1,7 @@
 # 17. Context Isolation и Response Synthesis в плагине `analyst`
 
 * **Дата:** 2026-12-25
-* **Статус:** Accepted
+* **Статус:** Accepted; amended by 0019
 * **Затрагиваемые компоненты / модули (`app_id`):** `plugins/analyst` (`rules/dialogue-style.md`, `agents/analyst.md`, `skills/discuss`, `skills/consult`, `README.md`), `.claude/rules/plugin-authoring.md`, `README.md`, `docs/index.md`, `orchestrator/*_test.go`
 
 ## Контекст (Context)
