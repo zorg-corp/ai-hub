@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
   --stack=go --analyst --memory --sequential-thinking --fetch
 ```
 
-Флаги: `--stack`, `--modules`, `--client`, `--worktrees`, `--time-tracking`, `--context7`, `--analyst`, `--memory`, `--sequential-thinking`, `--fetch`. Локальный запуск, доверие папке и атомарный шаг — в [docs/getting-started.md](docs/getting-started.md).
+Флаги: `--stack`, `--modules`, `--client`, `--worktrees`, `--time-tracking`, `--context7`, `--analyst`, `--memory`, `--sequential-thinking`, `--fetch`, `--devops`. Локальный запуск, доверие папке и атомарный шаг — в [docs/getting-started.md](docs/getting-started.md).
 
 ## Карта репозитория
 
@@ -48,6 +48,8 @@ ai-hub/
 ├── orchestrator/               Go-оркестратор ai-runner (Control Plane)
 ├── plugins/
 │   ├── core-workflow/          ядро конвейера ролей и контракт рабочего пространства
+│   ├── devops/                 горизонтальный профиль инфраструктуры: Compose, WSL, секреты
+│   ├── ai-platform-stack/      стек локальной AI-платформы: LangGraph, Langfuse v3, UI
 │   ├── go-stack/               профиль Go: идиомы, concurrency, микросервисы
 │   ├── symfony-ddd/            профиль PHP/Symfony: DDD/CQRS, Doctrine
 │   ├── frontend-ts/            профиль Frontend: архитектура UI, строгий TS
@@ -104,6 +106,12 @@ ML-инфраструктура, данные и эксперименты с з�
 
 ### 11. `context7` (опционально, `--context7`)
 MCP Context7 для актуальной документации библиотек и SDK. [Подробнее](docs/plugins/context7.md).
+
+### 12. `devops` (опционально, `--devops`)
+Инфраструктура: Docker Compose, гибридный WSL-рантайм и чек-лист безопасности. [Подробнее](docs/plugins/devops.md).
+
+### 13. `ai-platform-stack` (опционально, `--stack=ai-platform`)
+Локальная AI-платформа: LangGraph-графы, Langfuse v3 и `agent-chat-ui`. [Подробнее](docs/plugins/ai-platform-stack.md).
 
 ## Документация
 

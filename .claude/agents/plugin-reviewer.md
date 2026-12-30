@@ -39,7 +39,8 @@ disallowedTools: Write, Edit, Agent
 
 4. **Документация, скелет и скрипты `bin/` (`plugin-authoring.md`, пункты 5–6):**
    * При изменении списка плагинов, агентов, публичных команд (`/plugin:skill`) или скриптов `bin/` актуализирован корневой `README.md`.
-   * При добавлении нового стекового плагина с агентом `security-reviewer` подключение выполняется ветвлением `case` в `bin/init-project.sh`; словаря `stack_map` в скрипте нет, отдельного требования к `subagentModels` для него не предъявляется.
+   * При добавлении нового стекового плагина с агентом `security-reviewer` подключение выполняется ветвлением `case` в `bin/init-project.sh`; словаря `stack_map` в скрипте нет.
+   * При добавлении нового standalone- или security-агента обязательна запись `<plugin>:<agent>` в `subagentModels` файла `project-skeleton/.claude/settings.json` (пункт 6 `.claude/rules/plugin-authoring.md`, ADR `docs/adr/0021-devops-ai-platform-standalone-plugins.md`); машинный гард — `orchestrator/init_project_ai_platform_profile_test.go` (проверяет `devops:devops-engineer` и `ai-platform-stack:ai-platform-engineer` равными `opus`) и `subagentModels` в `project-skeleton/.claude/settings.json`.
    * Все скрипты в `bin/*.sh`, `bin/*.py` и `plugins/*/hooks/*` имеют права на запуск (`+x`).
 
 5. **MCP-плагины (`plugin-authoring.md`, пункт 8):**

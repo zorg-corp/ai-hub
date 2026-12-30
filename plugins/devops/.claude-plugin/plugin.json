@@ -1,0 +1,15 @@
+{
+  "name": "devops",
+  "version": "0.1.1",
+  "description": "Горизонтальный плагин инфраструктуры: Docker Compose, гибридный WSL-рантайм, healthcheck, секреты и чек-лист безопасности",
+  "author": {
+    "name": "Nikolay Safonov"
+  },
+  "keywords": [
+    "docker",
+    "docker-compose",
+    "wsl",
+    "infrastructure",
+    "security"
+  ]
+}

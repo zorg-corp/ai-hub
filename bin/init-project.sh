@@ -17,6 +17,7 @@ WITH_ANALYST="false"
 WITH_MEMORY="false"
 WITH_SEQUENTIAL_THINKING="false"
 WITH_FETCH="false"
+WITH_DEVOPS="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -92,6 +93,10 @@ while [[ $# -gt 0 ]]; do
       WITH_FETCH="true"
       shift
       ;;
+    --devops)
+      WITH_DEVOPS="true"
+      shift
+      ;;
     --local)
       LOCAL_MODE="true"
       shift
@@ -101,7 +106,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--modules=mod1,mod2] [--client=app] [--time-tracking] [--context7] [--analyst] [--memory] [--sequential-thinking] [--fetch] [--local] [--worktrees] [--ref=branch]"
+      echo "Usage: init-project.sh [target_dir] [--stack=go,frontend] [--stack=ai-platform] [--modules=mod1,mod2] [--client=app] [--devops] [--time-tracking] [--context7] [--analyst] [--memory] [--sequential-thinking] [--fetch] [--local] [--worktrees] [--ref=branch]"
       exit 0
       ;;
     -*)
@@ -256,10 +261,23 @@ if [[ -n "$STACKS" ]]; then
         append_gitignore "${TARGET_DIR}/.gitignore" ".venv/"
         append_gitignore "${TARGET_DIR}/.gitignore" "__pycache__/"
         ;;
+      ai-platform)
+        PLUGINS="${PLUGINS},ai-platform-stack"
+        WITH_DEVOPS="true"
+        STACK_LABELS+=("Python / AI Platform")
+        LINT_COMMANDS+=("\`ruff check .\`")
+        TEST_COMMANDS+=("\`pytest\`")
+        append_gitignore "${TARGET_DIR}/.gitignore" ".venv/"
+        append_gitignore "${TARGET_DIR}/.gitignore" "__pycache__/"
+        ;;
       "") ;;
       *) echo "Warning: unknown stack '$s'" >&2 ;;
     esac
   done
+fi
+
+if [[ "$WITH_DEVOPS" == "true" ]]; then
+  PLUGINS="${PLUGINS},devops"
 fi
 
 if [[ "$TIME_TRACKING" == "true" ]]; then

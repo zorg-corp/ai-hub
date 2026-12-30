@@ -39,6 +39,8 @@ curl -fsSL https://raw.githubusercontent.com/zorg-corp/ai-hub/main/bin/init-proj
 * `--stack=frontend` Фронтенд-приложение (Angular / Vue / React / TS)
 * `--stack=go,frontend` Монорепозиторий с несколькими стеками
 * `--stack=ml` ML / RecSys проект с трекингом экспериментов
+* `--stack=ai-platform` AI-платформа на LangGraph, Langfuse v3 и `agent-chat-ui`; автоматически подключает `devops`
+* `--devops` Инфраструктура: Docker Compose, гибридный WSL-рантайм и чек-лист безопасности (для любого стека)
 * `--modules` Модули в проекте
 * `--client` Клиентские приложения, получающие доступ к модулям
 * `--time-tracking` Учёт времени

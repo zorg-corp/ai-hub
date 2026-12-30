@@ -24,6 +24,8 @@
 * [fetch](plugins/fetch.md) — автономный MCP Web Fetch, предусловия `uvx` и ограничения.
 * [analyst](plugins/analyst.md) — слой аналитики: обсуждения, гипотезы, handoff и эскалация блокеров.
 * [context7](plugins/context7.md) — удалённый MCP Context7 по HTTP и протокол получения документации библиотек.
+* [devops](plugins/devops.md) — горизонтальный профиль инфраструктуры: Docker Compose, гибридный WSL-рантайм и чек-лист безопасности.
+* [ai-platform-stack](plugins/ai-platform-stack.md) — стековый профиль локальной AI-платформы: LangGraph, Langfuse v3 и agent-chat-ui.
 
 ## Обзор архитектуры
 * [core-workflow](plugins/core-workflow.md) — ядро конвейера: роли, очереди задач и контракт рабочего пространства.
@@ -71,4 +73,5 @@
 * [0018 — Портативный гейт проверок и владение копиями общих правил](adr/0018-portable-check-gate.md) — единая точка входа `bin/check.sh` с обязательными чистыми Go-проверками (версии пары манифестов, `+x` у хуков, `.mcp.json`) и опциональным CLI-набором через `bin/sync-plugins.sh`, явный пропуск без `claude` и строгий `--require-cli`, генератор `bin/generate-shared-rules.sh` с режимом `--check` из единственного источника `shared-rules/agent-standards.md`.
 * [0019 — Синхронная проверка Worker и третий гибридный вариант в плагине `analyst`](adr/0019-analyst-synchronous-worker-and-hybrid-options.md) — синхронная проверка фактов и встречного аргумента внутри текущего вызова `analyst:analyst` без промежуточных статус-отчётов, обязательный третий гибридный вариант через разделение ответственности с `(Recommended)` вместо ложной дихотомии, третий контрастный пример `Плохо -> Хорошо` и счётчик примеров 2→3, patch-версия `analyst` 1.8.3 (amends 0013, 0017).
 * [0020 — Отдельная страница документации на каждый плагин](adr/0020-per-plugin-docs-pages.md) — владельцем деталей плагина становится `docs/plugins/<name>.md`, `docs/plugins.md` сводится к глобальному разделу синтаксиса и списку 11 ссылок, карточки ссылаются на `../../docs/plugins/<name>.md`, Go-гарды читают страницы плагинов и требуют резолвящихся ссылок без ослабления утверждений.
+* [0021 — Standalone-плагины `devops` и `ai-platform-stack` вне конвейера](adr/0021-devops-ai-platform-standalone-plugins.md) — разделение горизонтального `devops` и стекового `ai-platform-stack`, standalone-агенты как носители скиллов без изменения FSM, запрет второго провайдера `security-reviewer` из-за `exec-step`, профиль `--stack=ai-platform` с автоподключением `devops` и ортогональный `--devops`, обязательная регистрация в одном шаге с созданием плагина, верификация на внешнем пилоте и устаревание формулировки ADR 0020 о 11 ссылках без переписывания его истории.
 * [audits/README.md](audits/README.md) — отчеты архитектурных и security-аудитов.

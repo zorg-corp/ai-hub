@@ -29,7 +29,7 @@
 
 ## Обновление установленных плагинов
 
-`bin/update-plugins.sh [project-dir]` (по умолчанию — текущий каталог) последовательно обновляет плагины, включённые в проекте, через `claude plugin update <id> --scope project --json`. Список `enabledPlugins` объединяется из `.claude/settings.json` и `.claude/settings.local.json`; при совпадении ключа побеждает локальный файл. Коды выхода и формат вывода — в [`bin-scripts.md`](bin-scripts.md). Повторный запуск на актуальных версиях идемпотентен.
+`bin/update-plugins.sh [project-dir]` (по умолчанию — текущий каталог) приводит включённые плагины к актуальному состоянию. Список `enabledPlugins` объединяется из `.claude/settings.json` и `.claude/settings.local.json`; при совпадении ключа побеждает локальный файл. Перед обновлением скрипт однократно читает `claude plugin list --json` и для плагинов без project-записи реестра выполняет `claude plugin install <id> --scope project --json`, затем `update`; при недоступности `plugin list` используется реактивный путь `update` → `not_installed` → `install` → `update`. Настройки `.claude/settings.json` и `.claude/settings.local.json` восстанавливаются побайтно, если установка изменила только форматирование. Коды выхода, формат вывода (`[OK]`, `[  ]`, `[NEW]`, `[ERROR]`) и идемпотентность описаны в [`bin-scripts.md`](bin-scripts.md): повторный запуск на актуальных версиях выполняет только `update`.
 
 ## Dogfooding `ai-hub`
 
@@ -37,6 +37,7 @@
 * Запускай `claude` из корня репозитория: относительный путь маркетплейса резолвится от `cwd`.
 * В `.claude/agents/` живут только мета-агенты маркетплейса (`plugin-reviewer`); плагинные роли (`architect`, `coder`, `tester`, `reviewer`, `security-reviewer`) не дублируются.
 * Плагины dogfooding в `.claude/settings.json` (`enabledPlugins`): `core-workflow`, `go-stack`, `time-tracking`, `context7`, `memory`, `sequential-thinking`, `fetch`, `analyst`. Новые компоненты репозитория проверяются ими до коммита.
+* `enabledPlugins` — декларация включения, а не запись в реестре `~/.claude/plugins/installed_plugins.json`: включённый плагин может загружаться из marketplace-каталога, не имея project-записи. Записи реестра создаёт `claude plugin install <id> --scope project` (так делает `bin/init-project.sh`), а отсутствующие project-записи восстанавливает `./bin/update-plugins.sh`.
 * `.ai-workspace/` и `.worktrees/` исключены из Git, кроме версионируемого графа знаний (см. [ADR 0006](adr/0006-knowledge-graph-memory-contract.md)); остальное содержимое рабочего пространства остаётся в `.gitignore`.
 * Для `claude -p` в свежем клоне прими trust или используй `--plugin-dir ./plugins` / `CLAUDE_CODE_PLUGIN_DIRS`; при необходимости — `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`.
 * Стандарты Go-оркестратора — `.claude/rules/orchestrator.md` (path-scoped правило для `orchestrator/**`).
