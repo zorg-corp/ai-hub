@@ -18,6 +18,8 @@
     "ml-engineering:ml-infra-architect": "opus",
     "ml-engineering:ml-ranking-scientist": "opus",
     "ml-engineering:ml-data-engineer": "sonnet",
+    "devops:devops-engineer": "opus",
+    "ai-platform-stack:ai-platform-engineer": "opus",
     "analyst:analyst": "opus"
   },
   "permissions": {

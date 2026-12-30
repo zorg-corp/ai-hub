@@ -61,6 +61,16 @@
       "name": "analyst",
       "source": "./plugins/analyst",
       "description": "Опциональный слой исследований до постановки задач: обсуждения, гипотезы и анализ влияния с барьером записи"
+    },
+    {
+      "name": "devops",
+      "source": "./plugins/devops",
+      "description": "Горизонтальный плагин инфраструктуры: Docker Compose, гибридный WSL-рантайм, healthcheck, секреты и чек-лист безопасности"
+    },
+    {
+      "name": "ai-platform-stack",
+      "source": "./plugins/ai-platform-stack",
+      "description": "Стековой плагин локальной AI-платформы: LangGraph-графы, Langfuse v3 и agent-chat-ui"
     }
   ]
 }

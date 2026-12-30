@@ -25,3 +25,5 @@
 * [fetch](plugins/fetch.md)
 * [analyst](plugins/analyst.md)
 * [context7](plugins/context7.md)
+* [devops](plugins/devops.md)
+* [ai-platform-stack](plugins/ai-platform-stack.md)

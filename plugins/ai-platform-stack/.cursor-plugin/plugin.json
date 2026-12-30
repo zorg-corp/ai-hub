@@ -1,0 +1,10 @@
+{
+  "name": "ai-platform-stack",
+  "version": "0.1.1",
+  "description": "Стековой плагин локальной AI-платформы: LangGraph-графы, Langfuse v3 и agent-chat-ui",
+  "author": {
+    "name": "Nikolay Safonov"
+  },
+  "skills": "./skills/",
+  "agents": "./agents/"
+}
