@@ -2,31 +2,51 @@
 
 Навигационный индекс архитектурной документации, контрактов взаимодействия и принятых решений.
 
-## Обзор архитектуры
-* [README.md](../README.md) — назначение репозитория, состав плагинов, установка и локальная проверка.
+## Начало работы
+* [README.md](../README.md) — лендинг: назначение репозитория, схема конвейера, быстрый старт, карта репозитория и состав плагинов.
+* [getting-started.md](getting-started.md) — удалённая и локальная инициализация, флаги `init-project.sh`, доверие папке и атомарный шаг `exec-step`.
+* [project-skeleton.md](project-skeleton.md) — состав шаблона проекта, плейсхолдеры и ручные правки после инициализации.
+* [workspace.md](workspace.md) — концепция `.ai-workspace/`, корень рабочего пространства, изоляция в Git и архивы.
+* [bin-scripts.md](bin-scripts.md) — все скрипты `bin/` и `bin/lib/`: назначение, аргументы, коды выхода, предусловия и идемпотентность.
+* [maintenance.md](maintenance.md) — гейт проверок, общие правила, версии плагинов, миграция и dogfooding.
 * [AGENTS.md](../AGENTS.md) — главные архитектурные правила и инварианты репозитория.
-* [plugins/core-workflow/README.md](../plugins/core-workflow/README.md) — ядро конвейера: агенты, публичные скиллы, контракт рабочего пространства, параллельный батч `run-sprint`, Tree of Thoughts и три линзы ревью с Reflexion.
+
+## Плагины
+* [plugins.md](plugins.md) — указатель страниц плагинов и синтаксис вызова; детали каждого плагина — в `docs/plugins/<name>.md`.
+* [core-workflow](plugins/core-workflow.md) — базовый конвейер ролей, очереди задач, отчёты, ADR и хуки безопасности.
+* [time-tracking](plugins/time-tracking.md) — автоматический учёт чистых рабочих интервалов по задачам и аналитика спринтов.
+* [symfony-ddd](plugins/symfony-ddd.md) — профиль PHP/Symfony: DDD/CQRS, Doctrine и security-reviewer.
+* [go-stack](plugins/go-stack.md) — профиль Go: идиомы, concurrency, микросервисы и security-reviewer.
+* [frontend-ts](plugins/frontend-ts.md) — профиль Frontend: архитектура UI, строгий TypeScript и security-reviewer.
+* [ml-engineering](plugins/ml-engineering.md) — профиль ML: ClickHouse/Spark/MLflow, защита от data leakage и эксперименты.
+* [memory](plugins/memory.md) — автономный MCP Knowledge Graph и версионируемый граф знаний.
+* [sequential-thinking](plugins/sequential-thinking.md) — автономный MCP Sequential Thinking и границы применения.
+* [fetch](plugins/fetch.md) — автономный MCP Web Fetch, предусловия `uvx` и ограничения.
+* [analyst](plugins/analyst.md) — слой аналитики: обсуждения, гипотезы, handoff и эскалация блокеров.
+* [context7](plugins/context7.md) — удалённый MCP Context7 по HTTP и протокол получения документации библиотек.
+
+## Обзор архитектуры
+* [core-workflow](plugins/core-workflow.md) — ядро конвейера: роли, очереди задач и контракт рабочего пространства.
 
 ## Модули системы (`app_id`)
 Модули в `ai-hub` не выделены: приложение единое, `target_apps` в задачах остаётся `[]`.
 
 ## Контракты и схемы данных
-* CLI, конфигурация и события оркестратора: раздел [«Оркестратор `ai-runner`» в README](../README.md#оркестратор-ai-runner-go) и пакеты `orchestrator/cmd/ai-runner`, `orchestrator/internal/config`, `orchestrator/internal/store`, `orchestrator/internal/plan`.
+* CLI, конфигурация и события оркестратора: [orchestrator.md](orchestrator.md) и пакеты `orchestrator/cmd/ai-runner`, `orchestrator/internal/config`, `orchestrator/internal/store`, `orchestrator/internal/plan`.
 * Схемы баз данных и миграции: не применимо (файловые артефакты и JSONL-журнал событий).
 * Граф знаний и аналитические артефакты: `.ai-workspace/memory/knowledge-graph.jsonl` — единственный версионируемый файл рабочего пространства, `.ai-workspace/analysis/**` и автономный архив аналитики описаны в [ADR 0006](adr/0006-knowledge-graph-memory-contract.md) и [ADR 0007](adr/0007-analyst-analysis-workspace.md).
 
 ## Аналитика и память
-* [plugins/analyst/README.md](../plugins/analyst/README.md) — субагент `analyst:analyst`, скиллы `/analyst:*` (включая интерактивный `discuss`, `/analyst:finish`, полный цикл `/analyst:handoff` и one-shot `/analyst:consult` для эскалации из `core-workflow`), текущая сессия, артефакты анализа, барьер записи и handoff в `create-task` с автозапуском.
-* [plugins/memory/README.md](../plugins/memory/README.md) — автономный MCP Knowledge Graph, резолв `MEMORY_FILE_PATH`, имена инструментов и graceful degradation.
-* [plugins/sequential-thinking/README.md](../plugins/sequential-thinking/README.md) — автономный MCP Sequential Thinking и границы применения.
-* [plugins/fetch/README.md](../plugins/fetch/README.md) — автономный MCP Web Fetch, предусловия `uvx` и ограничения.
-* [plugins/context7/README.md](../plugins/context7/README.md) — удалённый MCP Context7 по HTTP, инструменты `resolve-library-id` и `query-docs`, опциональный `CONTEXT7_API_KEY` и graceful degradation.
-* [plugins/time-tracking/README.md](../plugins/time-tracking/README.md) — автоматический учёт чистых рабочих интервалов по задачам, heartbeat активности, отсечение простоя и аналитика спринтов.
-* [plugins/analyst/README.md](../plugins/analyst/README.md) — долгосрочные аналитические аудиты (`/analyst:impact-analysis` по явному запросу).
+* [analyst](plugins/analyst.md) — субагент `analyst:analyst`, скиллы `/analyst:*`, текущая сессия, артефакты анализа, барьер записи и handoff в `create-task`.
+* [memory](plugins/memory.md) — автономный MCP Knowledge Graph, резолв `MEMORY_FILE_PATH`, имена инструментов и graceful degradation.
+* [sequential-thinking](plugins/sequential-thinking.md) — автономный MCP Sequential Thinking и границы применения.
+* [fetch](plugins/fetch.md) — автономный MCP Web Fetch, предусловия `uvx` и ограничения.
+* [context7](plugins/context7.md) — удалённый MCP Context7 по HTTP, инструменты `resolve-library-id` и `query-docs`, опциональный `CONTEXT7_API_KEY` и graceful degradation.
+* [time-tracking](plugins/time-tracking.md) — автоматический учёт чистых рабочих интервалов по задачам, heartbeat активности, отсечение простоя и аналитика спринтов.
 
 ## Оркестратор `ai-runner`
 * `orchestrator/` — Control Plane на Go; `ai-runner.yaml` (`.claude/ai-runner.yaml`) — Data Plane подключённого репозитория. Сборка и установка — `bin/build-runner.sh`.
-* Команды `run`, `daemon`, `version`, флаги, дефолты конфигурации и ограничения MVP описаны в [README](../README.md#оркестратор-ai-runner-go).
+* Команды `run`, `daemon`, `plan`, `version`, флаги, конфигурация, события и ограничения MVP описаны в [orchestrator.md](orchestrator.md).
 * Внутреннее устройство модуля — пакеты, волновой планировщик, FSM, `git worktree`, Merge Queue и восстановление после сбоев — в [orchestrator/README.md](../orchestrator/README.md).
 * Контракт событий: append-only `.ai-workspace/events.jsonl`; шапки задач в `.ai-workspace/tasks/` — источник истины.
 
@@ -50,4 +70,5 @@
 * [0017 — Context Isolation и Response Synthesis в плагине `analyst`](adr/0017-analyst-context-isolation-response-synthesis.md) — разделение Worker и Synthesizer: субагент `analyst:analyst` собирает факты и возвращает сжатую выжимку, а главный контекст `discuss` и `consult` синтезирует живой ответ без четырёх канцелярских заголовков и номеров строк, сохранение маркеров `RESPONSE_BEGIN`/`RESPONSE_END` и `ANSWER_BEGIN`/`ANSWER_END`, меню `consult` из четырёх вариантов, `Skill` только для `core-workflow:create-task`, флага `--no-menu`, graceful degradation и лимита 1–2 развилки, версия `analyst` 1.8.0 (статус: amended by 0019).
 * [0018 — Портативный гейт проверок и владение копиями общих правил](adr/0018-portable-check-gate.md) — единая точка входа `bin/check.sh` с обязательными чистыми Go-проверками (версии пары манифестов, `+x` у хуков, `.mcp.json`) и опциональным CLI-набором через `bin/sync-plugins.sh`, явный пропуск без `claude` и строгий `--require-cli`, генератор `bin/generate-shared-rules.sh` с режимом `--check` из единственного источника `shared-rules/agent-standards.md`.
 * [0019 — Синхронная проверка Worker и третий гибридный вариант в плагине `analyst`](adr/0019-analyst-synchronous-worker-and-hybrid-options.md) — синхронная проверка фактов и встречного аргумента внутри текущего вызова `analyst:analyst` без промежуточных статус-отчётов, обязательный третий гибридный вариант через разделение ответственности с `(Recommended)` вместо ложной дихотомии, третий контрастный пример `Плохо -> Хорошо` и счётчик примеров 2→3, patch-версия `analyst` 1.8.3 (amends 0013, 0017).
-* `docs/audits/` — отчеты архитектурных и security-аудитов.
+* [0020 — Отдельная страница документации на каждый плагин](adr/0020-per-plugin-docs-pages.md) — владельцем деталей плагина становится `docs/plugins/<name>.md`, `docs/plugins.md` сводится к глобальному разделу синтаксиса и списку 11 ссылок, карточки ссылаются на `../../docs/plugins/<name>.md`, Go-гарды читают страницы плагинов и требуют резолвящихся ссылок без ослабления утверждений.
+* [audits/README.md](audits/README.md) — отчеты архитектурных и security-аудитов.

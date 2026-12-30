@@ -1,6 +1,6 @@
 {
   "name": "sequential-thinking",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Автономный MCP Sequential Thinking для проработки гипотез, ветвления сценариев и сложных архитектурных аудитов",
   "author": {
     "name": "zorg-corp"

@@ -416,21 +416,28 @@ func TestMemoryMCPConfigResolvesGraphPathWithoutWorkspaceRoot(t *testing.T) {
 func TestMemoryDocsDescribeDegradationWithoutAnalyst(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
+	const docsSectionName = "docs/plugins/memory.md"
 	documents := map[string]string{
-		"README.md":                    readDocFile(t, filepath.Join(root, "plugins", "memory", "README.md")),
+		docsSectionName:                docsPluginSection(t, root, "memory"),
 		"skills/memory-usage/SKILL.md": readDocFile(t, filepath.Join(root, "plugins", "memory", "skills", "memory-usage", "SKILL.md")),
 	}
 	for name, content := range documents {
 		lower := strings.ToLower(content)
 		if strings.Contains(lower, "analyst") {
-			t.Errorf("plugins/memory/%s references analyst", name)
+			t.Errorf("%s references analyst", name)
 		}
 		if !strings.Contains(lower, "graceful degradation") {
-			t.Errorf("plugins/memory/%s does not describe graceful degradation", name)
+			t.Errorf("%s does not describe graceful degradation", name)
 		}
 	}
-	if !strings.Contains(strings.ToLower(documents["README.md"]), "без графа") {
-		t.Error("plugins/memory/README.md does not describe working without the knowledge graph")
+	if !strings.Contains(strings.ToLower(documents[docsSectionName]), "без графа") {
+		t.Error("docs/plugins/memory.md does not describe working without the knowledge graph")
+	}
+	memoryDocs := strings.ToLower(documents[docsSectionName])
+	for _, token := range []string{"node.js", "npx", "engines.node", "2.2.4", "2026-12-30", "вложенн", ".mcp.json", "относительн", "memory_file_path"} {
+		if !strings.Contains(memoryDocs, token) {
+			t.Errorf("docs/plugins/memory.md does not document %q", token)
+		}
 	}
 	if !strings.Contains(strings.ToLower(documents["skills/memory-usage/SKILL.md"]), "без mcp") {
 		t.Error("plugins/memory/skills/memory-usage/SKILL.md does not describe working without MCP")
@@ -522,17 +529,17 @@ func TestSequentialThinkingAndFetchReadmesDocumentRuntimesAndFallback(t *testing
 		plugin   string
 		keywords []string
 	}{
-		{plugin: "sequential-thinking", keywords: []string{"node.js", "npx", "graceful degradation"}},
-		{plugin: "fetch", keywords: []string{"python", "uvx", "npm", "@modelcontextprotocol/server-fetch", "404", "graceful degradation"}},
+		{plugin: "sequential-thinking", keywords: []string{"node.js", "npx", "graceful degradation", "engines.node", "2.2.2", "2026-12-30"}},
+		{plugin: "fetch", keywords: []string{"python", "uvx", "npm", "@modelcontextprotocol/server-fetch", "404", "graceful degradation", "mcp-server-fetch", "requires_python", "2026.12.25", "2026-12-30"}},
 	}
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.plugin, func(t *testing.T) {
 			t.Parallel()
-			readme := strings.ToLower(readDocFile(t, filepath.Join(root, "plugins", tc.plugin, "README.md")))
+			section := strings.ToLower(docsPluginSection(t, root, tc.plugin))
 			for _, keyword := range tc.keywords {
-				if !strings.Contains(readme, strings.ToLower(keyword)) {
-					t.Errorf("plugins/%s/README.md does not document %q", tc.plugin, keyword)
+				if !strings.Contains(section, strings.ToLower(keyword)) {
+					t.Errorf("docs/plugins/%s.md does not document %q", tc.plugin, keyword)
 				}
 			}
 		})
