@@ -36,8 +36,8 @@ func noteRowStatus(t *testing.T, document string, id string) string {
 func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	pluginsDoc := readDocFile(t, filepath.Join(root, "docs", "plugins.md"))
-	analystSection := extractDocumentSection(t, pluginsDoc, "## analyst", "## context7")
+	analystPage := readDocFile(t, filepath.Join(root, "docs", "plugins", "analyst.md"))
+	coreWorkflowPage := readDocFile(t, filepath.Join(root, "docs", "plugins", "core-workflow.md"))
 
 	cases := []struct {
 		name     string
@@ -46,7 +46,7 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 	}{
 		{
 			name:     "plugins-doc-consult",
-			document: analystSection,
+			document: analystPage,
 			tokens: []string{
 				"выжимки Worker",
 				"`ANSWER_BEGIN`/`ANSWER_END`",
@@ -61,27 +61,27 @@ func TestReadmesDescribeConsultAndSprintStatusContracts(t *testing.T) {
 		},
 		{
 			name:     "plugins-doc-sprint-status",
-			document: documentLineContaining(t, pluginsDoc, "`/core-workflow:sprint-status"),
+			document: documentLineContaining(t, coreWorkflowPage, "`/core-workflow:sprint-status"),
 			tokens:   []string{"read-only по задачам и отчётам", "`notes.md`", "`/analyst:consult`", "четырёх вариантов"},
 		},
 		{
 			name:     "analyst-docs-sprint-status",
-			document: documentLineContaining(t, analystSection, "`sprint-status` — тот же условный набор"),
+			document: documentLineContaining(t, analystPage, "`sprint-status` — тот же условный набор"),
 			tokens:   []string{"четырёх вариантов", "--report", "`--task`"},
 		},
 		{
 			name:     "plugins-doc-escalation",
-			document: documentLineContaining(t, analystSection, "Эскалация из `core-workflow`"),
+			document: documentLineContaining(t, analystPage, "Эскалация из `core-workflow`"),
 			tokens:   []string{"`create-task`", "`run-task`", "`run-sprint`", "`sprint-status`", "`--no-menu`", "шаг продолжается без ошибки"},
 		},
 		{
 			name:     "analyst-docs-escalation",
-			document: extractDocumentSection(t, pluginsDoc, "**Эскалация из `core-workflow`:**", "\n* **Артефакты и архивы:**"),
+			document: extractDocumentSection(t, analystPage, "**Эскалация из `core-workflow`:**", "\n* **Артефакты и архивы:**"),
 			tokens:   []string{"`create-task`", "`run-task`", "`run-sprint`", "`sprint-status`", "`--no-menu`", "шаг продолжается без ошибки", "--report", "`--task`"},
 		},
 		{
 			name:     "plugins-doc-pointer-writers",
-			document: documentLineContaining(t, analystSection, "Текущая сессия и диалог"),
+			document: documentLineContaining(t, analystPage, "Текущая сессия и диалог"),
 			tokens:   []string{"`/analyst:discuss`", "`/analyst:finish`", "`/analyst:resume`", "`/analyst:impact-analysis`", "`/analyst:consult`", "`/analyst:to-task`", "`/analyst:status` только читает"},
 		},
 	}
@@ -113,7 +113,7 @@ func TestReadmesDescribeConsultLiveAnswerInContractOrder(t *testing.T) {
 		path   string
 		marker string
 	}{
-		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins.md"), marker: "`consult` — модельно-инвокабельный one-shot"},
+		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins", "analyst.md"), marker: "`consult` — модельно-инвокабельный one-shot"},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -163,7 +163,7 @@ func TestReadmesDescribeConsultLiveAnswerInContractOrder(t *testing.T) {
 func TestAnalystReleaseVersionIsSyncedAcrossManifestsAndVersionTests(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	const version = "1.8.4"
+	const version = "1.8.5"
 	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
 		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
 		if got := readPluginManifestVersion(t, path); got != version {
@@ -185,7 +185,7 @@ func TestReadmesUseFallbackWordingAndRunSprintTaskEscalation(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
 
-	for _, rel := range []string{filepath.Join("docs", "plugins.md"), filepath.Join("project-skeleton", "AGENTS.md")} {
+	for _, rel := range []string{filepath.Join("docs", "plugins", "analyst.md"), filepath.Join("project-skeleton", "AGENTS.md")} {
 		document := readDocFile(t, filepath.Join(root, rel))
 		if !strings.Contains(document, "шаг продолжается без ошибки") {
 			t.Errorf("%s does not use the fallback wording", rel)
@@ -200,8 +200,8 @@ func TestReadmesUseFallbackWordingAndRunSprintTaskEscalation(t *testing.T) {
 		path   string
 		marker string
 	}{
-		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins.md"), marker: "`/core-workflow:run-sprint [sprint-id]`"},
-		{name: "analyst-docs-escalation", path: filepath.Join(root, "docs", "plugins.md"), marker: "`run-sprint` — дедлок зависимостей"},
+		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins", "core-workflow.md"), marker: "`/core-workflow:run-sprint [sprint-id]`"},
+		{name: "analyst-docs-escalation", path: filepath.Join(root, "docs", "plugins", "analyst.md"), marker: "`run-sprint` — дедлок зависимостей"},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -272,8 +272,8 @@ func TestSprintReportResolvesNote04AndKeepsNote09AsTechDebt(t *testing.T) {
 func TestReadmesDescribeArchiveSummaryWriterContract(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
-	pluginsDoc := readDocFile(t, filepath.Join(root, "docs", "plugins.md"))
-	line := documentLineContaining(t, pluginsDoc, "`/core-workflow:archive-sprint [sprint-id]`")
+	coreWorkflowPage := readDocFile(t, filepath.Join(root, "docs", "plugins", "core-workflow.md"))
+	line := documentLineContaining(t, coreWorkflowPage, "`/core-workflow:archive-sprint [sprint-id]`")
 
 	for _, token := range []string{
 		"субагент `architect`",
@@ -336,8 +336,8 @@ func TestAnalystAndCoreWorkflowManifestsDeclareIncrementVersions(t *testing.T) {
 		plugin  string
 		version string
 	}{
-		{plugin: "core-workflow", version: "1.19.5"},
-		{plugin: "analyst", version: "1.8.4"},
+		{plugin: "core-workflow", version: "1.19.6"},
+		{plugin: "analyst", version: "1.8.5"},
 	}
 	for _, tc := range cases {
 		tc := tc

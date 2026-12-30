@@ -215,27 +215,44 @@ func TestAnalystReadmeDocumentsRoleSkillsArtifactsAndMCP(t *testing.T) {
 
 	for _, heading := range []string{"**скиллы", "**артефакты", "**опциональные mcp", "**graceful degradation"} {
 		if !strings.Contains(lower, heading) {
-			t.Errorf("docs/plugins.md analyst section is missing %q", heading)
+			t.Errorf("docs/plugins/analyst.md analyst section is missing %q", heading)
 		}
 	}
 	for _, role := range []string{"аналитик", "вне конвейера", "coder", "tester", "reviewer"} {
 		if !strings.Contains(lower, role) {
-			t.Errorf("docs/plugins.md analyst section does not describe analyst role outside the pipeline (%q)", role)
+			t.Errorf("docs/plugins/analyst.md analyst section does not describe analyst role outside the pipeline (%q)", role)
 		}
 	}
 	for _, skill := range []string{"/analyst:discuss", "/analyst:finish", "/analyst:handoff", "/analyst:hypothesis", "/analyst:impact-analysis", "/analyst:to-task"} {
 		if !strings.Contains(lower, skill) {
-			t.Errorf("docs/plugins.md analyst section does not document skill %q", skill)
+			t.Errorf("docs/plugins/analyst.md analyst section does not document skill %q", skill)
 		}
 	}
 	for _, artifact := range []string{"сесси", "гипотез", "черновик", "core-workflow:workspace-paths"} {
 		if !strings.Contains(lower, artifact) {
-			t.Errorf("docs/plugins.md analyst section does not document artifact type %q", artifact)
+			t.Errorf("docs/plugins/analyst.md analyst section does not document artifact type %q", artifact)
 		}
 	}
 	for _, server := range []string{"memory", "sequential-thinking", "fetch", "context7", "mcp__postgres__", "mcp__clickhouse__"} {
 		if !strings.Contains(lower, server) {
-			t.Errorf("docs/plugins.md analyst section does not document optional MCP server %q", server)
+			t.Errorf("docs/plugins/analyst.md analyst section does not document optional MCP server %q", server)
+		}
+	}
+
+	degradationItems := 0
+	var degradationLine string
+	for _, line := range strings.Split(section, "\n") {
+		if strings.Contains(strings.ToLower(line), "graceful degradation") {
+			degradationItems++
+			degradationLine = strings.ToLower(line)
+		}
+	}
+	if degradationItems != 1 {
+		t.Errorf("docs/plugins/analyst.md has %d graceful degradation items, want 1", degradationItems)
+	}
+	for _, token := range []string{"без ошибок", "шумных предупреждений", "недоступные инструменты не вызываются", "в markdown"} {
+		if !strings.Contains(degradationLine, token) {
+			t.Errorf("docs/plugins/analyst.md graceful degradation item does not keep %q", token)
 		}
 	}
 }

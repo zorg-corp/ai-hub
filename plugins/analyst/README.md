@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Скиллы, артефакты и контракты — в [docs/plugins.md](../../docs/plugins.md#analyst).
+Скиллы, артефакты и контракты — в [docs/plugins/analyst.md](../../docs/plugins/analyst.md).

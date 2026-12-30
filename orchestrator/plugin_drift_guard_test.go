@@ -201,14 +201,6 @@ func pluginDirectoryNames(t *testing.T, root string) []string {
 
 var markdownTargetPattern = regexp.MustCompile(`\]\(([^)]+)\)`)
 
-var anchorPunctuationPattern = regexp.MustCompile(`[^\p{L}\p{N}-]+`)
-
-func pluginAnchorSlug(name string) string {
-	lowered := strings.ToLower(strings.TrimSpace(name))
-	hyphenated := strings.ReplaceAll(lowered, " ", "-")
-	return anchorPunctuationPattern.ReplaceAllString(hyphenated, "")
-}
-
 func pluginReadmeProblems(name string, content string) []string {
 	if strings.TrimSpace(content) == "" {
 		return []string{fmt.Sprintf("plugins/%s/README.md is missing or empty", name)}
@@ -217,7 +209,14 @@ func pluginReadmeProblems(name string, content string) []string {
 	if heading != "# "+name {
 		return []string{fmt.Sprintf("plugins/%s/README.md starts with %q, want %q", name, heading, "# "+name)}
 	}
-	want := "../../docs/plugins.md#" + pluginAnchorSlug(name)
+	lineCount := len(strings.Split(strings.TrimRight(content, "\n"), "\n"))
+	if lineCount < 10 || lineCount > 15 {
+		return []string{fmt.Sprintf("plugins/%s/README.md has %d lines, want 10..15", name, lineCount)}
+	}
+	if !strings.Contains(content, "## Когда включать") {
+		return []string{fmt.Sprintf("plugins/%s/README.md does not declare the ## Когда включать block", name)}
+	}
+	want := "../../docs/plugins/" + name + ".md"
 	for _, match := range markdownTargetPattern.FindAllStringSubmatch(content, -1) {
 		if match[1] == want {
 			return nil
@@ -248,31 +247,38 @@ func markdownSectionLines(document string, heading string) ([]string, bool) {
 	return section, true
 }
 
-func markdownSectionText(t *testing.T, document string, heading string) string {
-	t.Helper()
-	section, ok := markdownSectionLines(document, heading)
-	if !ok {
-		t.Fatalf("document is missing section %q", heading)
-	}
-	return strings.Join(section, "\n")
-}
-
 func docsPluginSection(t *testing.T, root string, name string) string {
 	t.Helper()
-	document := readDocFile(t, filepath.Join(root, "docs", "plugins.md"))
-	return markdownSectionText(t, document, "## "+name)
+	return readDocFile(t, filepath.Join(root, "docs", "plugins", name+".md"))
 }
 
-func docsSectionAnchors(document string) map[string]bool {
-	anchors := make(map[string]bool)
-	for _, line := range strings.Split(document, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "### ") || !strings.HasPrefix(trimmed, "## ") {
+func pluginPageProblems(name string, content string) []string {
+	if strings.TrimSpace(content) == "" {
+		return []string{fmt.Sprintf("docs/plugins/%s.md is missing or empty", name)}
+	}
+	heading := strings.TrimSpace(strings.Split(content, "\n")[0])
+	if heading != "# "+name {
+		return []string{fmt.Sprintf("docs/plugins/%s.md starts with %q, want %q", name, heading, "# "+name)}
+	}
+	return nil
+}
+
+func pluginsIndexProblems(index string, dirs []string) []string {
+	var problems []string
+	linked := make(map[string]bool)
+	for _, match := range markdownTargetPattern.FindAllStringSubmatch(index, -1) {
+		target := match[1]
+		if !strings.HasPrefix(target, "plugins/") || !strings.HasSuffix(target, ".md") {
 			continue
 		}
-		anchors[pluginAnchorSlug(strings.TrimPrefix(trimmed, "## "))] = true
+		linked[strings.TrimSuffix(strings.TrimPrefix(target, "plugins/"), ".md")] = true
 	}
-	return anchors
+	for _, dir := range dirs {
+		if !linked[dir] {
+			problems = append(problems, fmt.Sprintf("docs/plugins.md does not link to plugins/%s.md", dir))
+		}
+	}
+	return problems
 }
 
 func rootReadmePluginEntries(readme string) (map[string]string, bool) {
@@ -317,31 +323,30 @@ func rootReadmePluginEntries(readme string) (map[string]string, bool) {
 	return entries, true
 }
 
-func pluginAnchorProblems(name string, text string, anchors map[string]bool, linkBase string) []string {
+func pluginPageLinkProblems(name string, text string, root string) []string {
+	want := "docs/plugins/" + name + ".md"
 	var problems []string
 	linked := false
 	for _, match := range markdownTargetPattern.FindAllStringSubmatch(text, -1) {
 		target := match[1]
-		hash := strings.Index(target, "#")
-		if hash < 0 || target[:hash] != linkBase {
+		if !strings.HasPrefix(target, "docs/plugins/") || !strings.HasSuffix(target, ".md") {
 			continue
 		}
-		anchor := target[hash+1:]
-		if !anchors[anchor] {
-			problems = append(problems, fmt.Sprintf("%s links to unresolved docs anchor %q", name, target))
+		if _, err := os.Stat(filepath.Join(root, target)); err != nil {
+			problems = append(problems, fmt.Sprintf("%s links to unresolved plugin page %q", name, target))
 			continue
 		}
-		if anchor == pluginAnchorSlug(name) {
+		if target == want {
 			linked = true
 		}
 	}
 	if !linked {
-		problems = append(problems, fmt.Sprintf("%s does not link to %s#%s", name, linkBase, pluginAnchorSlug(name)))
+		problems = append(problems, fmt.Sprintf("%s does not link to %s", name, want))
 	}
 	return problems
 }
 
-func rootReadmeAnchorProblems(readme string, dirs []string, anchors map[string]bool) []string {
+func rootReadmeAnchorProblems(readme string, dirs []string, root string) []string {
 	entries, ok := rootReadmePluginEntries(readme)
 	if !ok {
 		return []string{"README.md does not declare the ## Состав плагинов section"}
@@ -353,12 +358,12 @@ func rootReadmeAnchorProblems(readme string, dirs []string, anchors map[string]b
 			problems = append(problems, fmt.Sprintf("README.md plugin section is missing %q", dir))
 			continue
 		}
-		problems = append(problems, pluginAnchorProblems(dir, entry, anchors, "docs/plugins.md")...)
+		problems = append(problems, pluginPageLinkProblems(dir, entry, root)...)
 	}
 	return problems
 }
 
-func docsIndexAnchorProblems(index string, dirs []string, anchors map[string]bool) []string {
+func docsIndexAnchorProblems(index string, dirs []string, docsDir string) []string {
 	section, ok := markdownSectionLines(index, "## Плагины")
 	if !ok {
 		return []string{"docs/index.md does not declare the ## Плагины section"}
@@ -368,21 +373,19 @@ func docsIndexAnchorProblems(index string, dirs []string, anchors map[string]boo
 	for _, line := range section {
 		for _, match := range markdownTargetPattern.FindAllStringSubmatch(line, -1) {
 			target := match[1]
-			if !strings.HasPrefix(target, "plugins.md#") {
+			if !strings.HasPrefix(target, "plugins/") || !strings.HasSuffix(target, ".md") {
 				continue
 			}
-			anchor := strings.TrimPrefix(target, "plugins.md#")
-			if !anchors[anchor] {
-				problems = append(problems, fmt.Sprintf("docs/index.md links to unresolved anchor %q", target))
+			if _, err := os.Stat(filepath.Join(docsDir, target)); err != nil {
+				problems = append(problems, fmt.Sprintf("docs/index.md links to unresolved plugin page %q", target))
 				continue
 			}
-			linked[anchor] = true
+			linked[strings.TrimSuffix(strings.TrimPrefix(target, "plugins/"), ".md")] = true
 		}
 	}
 	for _, dir := range dirs {
-		slug := pluginAnchorSlug(dir)
-		if !linked[slug] {
-			problems = append(problems, fmt.Sprintf("docs/index.md does not link to plugins.md#%s", slug))
+		if !linked[dir] {
+			problems = append(problems, fmt.Sprintf("docs/index.md does not link to plugins/%s.md", dir))
 		}
 	}
 	return problems
@@ -615,73 +618,199 @@ func TestPluginDriftGuardRequiresPluginReadme(t *testing.T) {
 		}
 	})
 
+	t.Run("too short readme fails", func(t *testing.T) {
+		t.Parallel()
+		card := `# alpha
+
+## Когда включать
+
+[Подробнее](../../docs/plugins/alpha.md)
+`
+		if !hasProblemContaining(pluginReadmeProblems("alpha", card), "want 10..15") {
+			t.Error("README shorter than 10 lines was not reported")
+		}
+	})
+
+	t.Run("too long readme fails", func(t *testing.T) {
+		t.Parallel()
+		card := `# alpha
+
+Описание карточки.
+
+## Когда включать
+
+Когда нужно.
+
+## Подробнее
+
+Подробности.
+
+[alpha](../../docs/plugins/alpha.md)
+
+Дополнительная строка.
+
+Ещё одна строка.
+
+Ещё одна строка.
+
+Ещё одна строка.
+
+Ещё одна строка.
+
+Конец.
+`
+		if !hasProblemContaining(pluginReadmeProblems("alpha", card), "want 10..15") {
+			t.Error("README longer than 15 lines was not reported")
+		}
+	})
+
+	t.Run("missing include block fails", func(t *testing.T) {
+		t.Parallel()
+		card := `# alpha
+
+Описание карточки.
+
+## Подробнее
+
+Детали карточки.
+
+## Ссылки
+
+Страница плагина: [docs/plugins/alpha.md](../../docs/plugins/alpha.md).
+
+Конец.
+`
+		if !hasProblemContaining(pluginReadmeProblems("alpha", card), "does not declare the ## Когда включать block") {
+			t.Error("README without the ## Когда включать block was not reported")
+		}
+	})
+
 	t.Run("missing card link fails", func(t *testing.T) {
 		t.Parallel()
-		if len(pluginReadmeProblems("alpha", "# alpha\n\nБез ссылки на карточку.\n")) == 0 {
+		card := `# alpha
+
+Описание карточки.
+
+## Когда включать
+
+Нужна карточка.
+
+## Подробнее
+
+Детали без ссылки.
+
+Конец.
+`
+		if !hasProblemContaining(pluginReadmeProblems("alpha", card), "does not link to") {
 			t.Error("README without the docs card link was not reported")
 		}
 	})
 
 	t.Run("card passes", func(t *testing.T) {
 		t.Parallel()
-		if problems := pluginReadmeProblems("alpha", "# alpha\n\n[Подробнее](../../docs/plugins.md#alpha)\n"); len(problems) != 0 {
+		card := `# alpha
+
+Опциональный слой проверки карточки плагина.
+
+## Когда включать
+
+Нужна проверка карточки README при изменении состава плагинов.
+
+## Подробнее
+
+Скиллы и контракты — в [docs/plugins/alpha.md](../../docs/plugins/alpha.md).
+`
+		if problems := pluginReadmeProblems("alpha", card); len(problems) != 0 {
 			t.Errorf("valid card was reported: %v", problems)
 		}
 	})
 }
 
-func TestPluginDriftGuardResolvesDocsPluginAnchors(t *testing.T) {
+func TestPluginDriftGuardResolvesPluginPages(t *testing.T) {
 	t.Parallel()
 	root := filepath.Dir(moduleRoot(t))
 
 	t.Run("real tree", func(t *testing.T) {
 		t.Parallel()
 		dirs := pluginDirectoryNames(t, root)
-		anchors := docsSectionAnchors(readDocFile(t, filepath.Join(root, "docs", "plugins.md")))
+		for _, name := range dirs {
+			content, err := os.ReadFile(filepath.Join(root, "docs", "plugins", name+".md"))
+			if err != nil {
+				t.Errorf("docs/plugins/%s.md is missing: %v", name, err)
+				continue
+			}
+			for _, problem := range pluginPageProblems(name, string(content)) {
+				t.Error(problem)
+			}
+		}
+		index := readDocFile(t, filepath.Join(root, "docs", "plugins.md"))
+		for _, problem := range pluginsIndexProblems(index, dirs) {
+			t.Error(problem)
+		}
+		docsDir := filepath.Join(root, "docs")
+		docIndex := readDocFile(t, filepath.Join(docsDir, "index.md"))
+		for _, problem := range docsIndexAnchorProblems(docIndex, dirs, docsDir) {
+			t.Error(problem)
+		}
 		readme := readDocFile(t, filepath.Join(root, "README.md"))
-		for _, problem := range rootReadmeAnchorProblems(readme, dirs, anchors) {
-			t.Error(problem)
-		}
-		index := readDocFile(t, filepath.Join(root, "docs", "index.md"))
-		for _, problem := range docsIndexAnchorProblems(index, dirs, anchors) {
+		for _, problem := range rootReadmeAnchorProblems(readme, dirs, root) {
 			t.Error(problem)
 		}
 	})
 
-	t.Run("missing link fails", func(t *testing.T) {
+	t.Run("missing page fails", func(t *testing.T) {
 		t.Parallel()
-		readme := "## Состав плагинов\n\n### 1. `alpha`\n\nБез ссылки.\n\n## Документация\n"
-		problems := rootReadmeAnchorProblems(readme, []string{"alpha"}, map[string]bool{"alpha": true})
-		if !hasProblemContaining(problems, "does not link to docs/plugins.md#alpha") {
-			t.Errorf("missing plugin link was not reported: %v", problems)
+		if len(pluginPageProblems("alpha", "")) == 0 {
+			t.Error("missing plugin page was not reported")
 		}
 	})
 
-	t.Run("unresolved anchor fails", func(t *testing.T) {
+	t.Run("empty page fails", func(t *testing.T) {
 		t.Parallel()
-		readme := "## Состав плагинов\n\n### 1. `alpha`\n\n[Подробнее](docs/plugins.md#missing).\n\n## Документация\n"
-		problems := rootReadmeAnchorProblems(readme, []string{"alpha"}, map[string]bool{"alpha": true})
-		if !hasProblemContaining(problems, "unresolved docs anchor") {
-			t.Errorf("unresolved anchor was not reported: %v", problems)
+		if len(pluginPageProblems("alpha", "\n  \n")) == 0 {
+			t.Error("empty plugin page was not reported")
+		}
+	})
+
+	t.Run("heading mismatch fails", func(t *testing.T) {
+		t.Parallel()
+		if len(pluginPageProblems("alpha", "# beta\n")) == 0 {
+			t.Error("plugin page heading mismatch was not reported")
 		}
 	})
 
 	t.Run("index missing link fails", func(t *testing.T) {
 		t.Parallel()
-		index := "## Плагины\n\n* [alpha](plugins.md#missing) — text.\n\n## Дальше\n"
-		problems := docsIndexAnchorProblems(index, []string{"alpha"}, map[string]bool{"alpha": true})
-		if !hasProblemContaining(problems, "unresolved anchor") {
-			t.Errorf("index unresolved anchor was not reported: %v", problems)
-		}
-		if !hasProblemContaining(problems, "does not link to plugins.md#alpha") {
-			t.Errorf("index missing link was not reported: %v", problems)
+		problems := pluginsIndexProblems("## Плагины\n\n* alpha\n", []string{"alpha"})
+		if !hasProblemContaining(problems, "does not link to plugins/alpha.md") {
+			t.Errorf("missing plugin page link was not reported: %v", problems)
 		}
 	})
 
-	t.Run("slug normalizes headings", func(t *testing.T) {
+	t.Run("index broken link fails", func(t *testing.T) {
 		t.Parallel()
-		if got := pluginAnchorSlug("Some Plugin!"); got != "some-plugin" {
-			t.Errorf("pluginAnchorSlug(Some Plugin!) = %q, want %q", got, "some-plugin")
+		index := "## Плагины\n\n* [alpha](plugins/missing.md)\n\n## Дальше\n"
+		problems := docsIndexAnchorProblems(index, []string{"alpha"}, t.TempDir())
+		if !hasProblemContaining(problems, "unresolved plugin page") {
+			t.Errorf("broken index link was not reported: %v", problems)
+		}
+	})
+
+	t.Run("missing card link fails", func(t *testing.T) {
+		t.Parallel()
+		readme := "## Состав плагинов\n\n### 1. `alpha`\n\nБез ссылки.\n\n## Документация\n"
+		problems := rootReadmeAnchorProblems(readme, []string{"alpha"}, t.TempDir())
+		if !hasProblemContaining(problems, "does not link to docs/plugins/alpha.md") {
+			t.Errorf("missing plugin page link was not reported: %v", problems)
+		}
+	})
+
+	t.Run("unresolved card link fails", func(t *testing.T) {
+		t.Parallel()
+		readme := "## Состав плагинов\n\n### 1. `alpha`\n\n[Подробнее](docs/plugins/missing.md).\n\n## Документация\n"
+		problems := rootReadmeAnchorProblems(readme, []string{"alpha"}, t.TempDir())
+		if !hasProblemContaining(problems, "unresolved plugin page") {
+			t.Errorf("unresolved plugin page was not reported: %v", problems)
 		}
 	})
 }

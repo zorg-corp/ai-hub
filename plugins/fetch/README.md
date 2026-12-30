@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Рантайм, ограничения и graceful degradation — в [docs/plugins.md](../../docs/plugins.md#fetch).
+Рантайм, ограничения и graceful degradation — в [docs/plugins/fetch.md](../../docs/plugins/fetch.md).

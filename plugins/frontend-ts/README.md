@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Агент и скиллы плагина — в [docs/plugins.md](../../docs/plugins.md#frontend-ts).
+Агент и скиллы плагина — в [docs/plugins/frontend-ts.md](../../docs/plugins/frontend-ts.md).

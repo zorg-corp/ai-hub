@@ -100,8 +100,8 @@ func TestAnalystDocumentationDescribesFinishCurrentSessionAndAutostart(t *testin
 		session    string
 		extraToken string
 	}{
-		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins.md"), session: "текущей сессии", extraToken: "отключает автозапуск"},
-		{name: "analyst-docs-section", path: filepath.Join(root, "docs", "plugins.md"), session: "текущей сессии", extraToken: "автозапуск"},
+		{name: "plugins-doc", path: filepath.Join(root, "docs", "plugins", "analyst.md"), session: "текущей сессии", extraToken: "отключает автозапуск"},
+		{name: "analyst-docs-section", path: filepath.Join(root, "docs", "plugins", "analyst.md"), session: "текущей сессии", extraToken: "автозапуск"},
 	}
 	for _, tc := range cases {
 		tc := tc

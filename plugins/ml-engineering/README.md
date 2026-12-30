@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Агенты и скиллы плагина — в [docs/plugins.md](../../docs/plugins.md#ml-engineering).
+Агенты и скиллы плагина — в [docs/plugins/ml-engineering.md](../../docs/plugins/ml-engineering.md).

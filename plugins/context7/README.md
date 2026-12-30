@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Имена инструментов, ключ API и graceful degradation — в [docs/plugins.md](../../docs/plugins.md#context7).
+Имена инструментов, ключ API и graceful degradation — в [docs/plugins/context7.md](../../docs/plugins/context7.md).

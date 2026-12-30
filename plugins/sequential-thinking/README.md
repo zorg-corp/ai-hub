@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Рантайм, имя инструмента и graceful degradation — в [docs/plugins.md](../../docs/plugins.md#sequential-thinking).
+Рантайм, имя инструмента и graceful degradation — в [docs/plugins/sequential-thinking.md](../../docs/plugins/sequential-thinking.md).

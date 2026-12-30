@@ -81,14 +81,14 @@ func TestAnalystReadmesDescribeHandoffMenuAutostart(t *testing.T) {
 	}{
 		{
 			name:  "plugins-doc",
-			path:  filepath.Join(root, "docs", "plugins.md"),
-			start: "## analyst",
-			end:   "## context7",
+			path:  filepath.Join(root, "docs", "plugins", "analyst.md"),
+			start: "# analyst",
+			end:   "Назад к индексу плагинов",
 			extra: []string{"Модельно-инвокабельный `handoff`", "запускается через `Skill` из меню"},
 		},
 		{
 			name:  "analyst-docs-section",
-			path:  filepath.Join(root, "docs", "plugins.md"),
+			path:  filepath.Join(root, "docs", "plugins", "analyst.md"),
 			start: "**Скиллы (`/analyst:<skill>`):**",
 			end:   "**Эскалация из `core-workflow`:**",
 			extra: []string{"Модельно-инвокабельный `handoff`", "запускается через `Skill` из меню"},
@@ -122,8 +122,8 @@ func TestAnalystManifestsDeclareHandoffReleaseVersion(t *testing.T) {
 	root := filepath.Dir(moduleRoot(t))
 	for _, manifest := range []string{".claude-plugin", ".cursor-plugin"} {
 		path := filepath.Join(root, "plugins", "analyst", manifest, "plugin.json")
-		if got := readPluginManifestVersion(t, path); got != "1.8.4" {
-			t.Errorf("%s version = %q, want %q", path, got, "1.8.4")
+		if got := readPluginManifestVersion(t, path); got != "1.8.5" {
+			t.Errorf("%s version = %q, want %q", path, got, "1.8.5")
 		}
 	}
 }

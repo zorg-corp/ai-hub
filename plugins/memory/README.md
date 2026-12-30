@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Рантайм, имена инструментов и graceful degradation — в [docs/plugins.md](../../docs/plugins.md#memory).
+Рантайм, имена инструментов и graceful degradation — в [docs/plugins/memory.md](../../docs/plugins/memory.md).

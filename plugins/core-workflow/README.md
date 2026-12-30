@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Состав агентов и скиллов, контракты и ограничения — в [docs/plugins.md](../../docs/plugins.md#core-workflow).
+Состав агентов и скиллов, контракты и ограничения — в [docs/plugins/core-workflow.md](../../docs/plugins/core-workflow.md).

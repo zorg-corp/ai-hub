@@ -50,6 +50,14 @@ func TestReadmeDocumentedContracts(t *testing.T) {
 	for _, document := range documents {
 		assertDocLinks(t, document.path, document.base)
 	}
+
+	rootReadme := readDocFile(t, filepath.Join(root, "README.md"))
+	if !strings.HasPrefix(rootReadme, "# Ai-hub\n\n") {
+		t.Error("README.md does not have a blank line after the # Ai-hub heading")
+	}
+	if !strings.Contains(rootReadme, "## Документация\n\n* ") {
+		t.Error("README.md does not have a blank line before the ## Документация list")
+	}
 }
 
 func TestOrchestratorReadmeCoversStatementSections(t *testing.T) {

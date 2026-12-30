@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Агент и скиллы плагина — в [docs/plugins.md](../../docs/plugins.md#go-stack).
+Агент и скиллы плагина — в [docs/plugins/go-stack.md](../../docs/plugins/go-stack.md).

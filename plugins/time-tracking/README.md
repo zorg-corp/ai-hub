@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Хуки, state-файл, блокировки и ограничения — в [docs/plugins.md](../../docs/plugins.md#time-tracking).
+Хуки, state-файл, блокировки и ограничения — в [docs/plugins/time-tracking.md](../../docs/plugins/time-tracking.md).

@@ -8,4 +8,4 @@
 
 ## Подробнее
 
-Агент и скиллы плагина — в [docs/plugins.md](../../docs/plugins.md#symfony-ddd).
+Агент и скиллы плагина — в [docs/plugins/symfony-ddd.md](../../docs/plugins/symfony-ddd.md).

@@ -1,7 +1,8 @@
 # Ai-hub
+
 ## Назначение
 
-Центральный репозиторий переиспользуемых плагинов, субагентов, скиллов и шаблонов инициализации проектов для **Claude Code** (с поддержкой совместимости с **Cursor**). Превращает хаотичную генерацию кода в детерминированный, проверяемый и воспроизводимый конвейер с разделением ответственности ролей, изоляцией контекста и контролем качества. Детали каждого плагина — в [docs/plugins.md](docs/plugins.md), устройство оркестратора — в [docs/orchestrator.md](docs/orchestrator.md).
+Центральный репозиторий переиспользуемых плагинов, субагентов, скиллов и шаблонов инициализации проектов для **Claude Code** (с поддержкой совместимости с **Cursor**). Превращает хаотичную генерацию кода в детерминированный, проверяемый и воспроизводимый конвейер с разделением ответственности ролей, изоляцией контекста и контролем качества. Детали каждого плагина — на страницах `docs/plugins/<name>.md` (указатель — [docs/plugins.md](docs/plugins.md)), устройство оркестратора — в [docs/orchestrator.md](docs/orchestrator.md).
 
 ## Схема конвейера (SDLC Pipeline)
 
@@ -72,42 +73,43 @@ ai-hub/
 ## Состав плагинов
 
 ### 1. `core-workflow` (включен по умолчанию)
-Базовый пайплайн разработки и контракт рабочего пространства. [Подробнее](docs/plugins.md#core-workflow).
+Базовый пайплайн разработки и контракт рабочего пространства. [Подробнее](docs/plugins/core-workflow.md).
 
 ### 2. `time-tracking` (опционально)
-Автоматический учёт чистых рабочих интервалов и аналитика спринтов. [Подробнее](docs/plugins.md#time-tracking).
+Автоматический учёт чистых рабочих интервалов и аналитика спринтов. [Подробнее](docs/plugins/time-tracking.md).
 
 ### 3. `symfony-ddd` (опционально, `--stack=symfony`)
-DDD/CQRS, Doctrine и аудит безопасности для PHP/Symfony. [Подробнее](docs/plugins.md#symfony-ddd).
+DDD/CQRS, Doctrine и аудит безопасности для PHP/Symfony. [Подробнее](docs/plugins/symfony-ddd.md).
 
 ### 4. `go-stack` (опционально, `--stack=go`)
-Идиомы, конкурентность, микросервисы и аудит безопасности для Go. [Подробнее](docs/plugins.md#go-stack).
+Идиомы, конкурентность, микросервисы и аудит безопасности для Go. [Подробнее](docs/plugins/go-stack.md).
 
 ### 5. `frontend-ts` (опционально, `--stack=frontend`)
-Архитектура UI, строгий TypeScript и аудит безопасности. [Подробнее](docs/plugins.md#frontend-ts).
+Архитектура UI, строгий TypeScript и аудит безопасности. [Подробнее](docs/plugins/frontend-ts.md).
 
 ### 6. `ml-engineering` (опционально, `--stack=ml`)
-ML-инфраструктура, данные и эксперименты с защитой от утечек. [Подробнее](docs/plugins.md#ml-engineering).
+ML-инфраструктура, данные и эксперименты с защитой от утечек. [Подробнее](docs/plugins/ml-engineering.md).
 
 ### 7. `memory` (опционально, `--memory`)
-Автономный MCP Knowledge Graph и версионируемый граф знаний. [Подробнее](docs/plugins.md#memory).
+Автономный MCP Knowledge Graph и версионируемый граф знаний. [Подробнее](docs/plugins/memory.md).
 
 ### 8. `sequential-thinking` (опционально, `--sequential-thinking`)
-Автономный MCP Sequential Thinking для гипотез и аудитов. [Подробнее](docs/plugins.md#sequential-thinking).
+Автономный MCP Sequential Thinking для гипотез и аудитов. [Подробнее](docs/plugins/sequential-thinking.md).
 
 ### 9. `fetch` (опционально, `--fetch`)
-Автономный MCP Web Fetch для внешних спецификаций и API. [Подробнее](docs/plugins.md#fetch).
+Автономный MCP Web Fetch для внешних спецификаций и API. [Подробнее](docs/plugins/fetch.md).
 
 ### 10. `analyst` (опционально, `--analyst`)
-Слой аналитики до постановки задач и эскалации блокеров. [Подробнее](docs/plugins.md#analyst).
+Слой аналитики до постановки задач и эскалации блокеров. [Подробнее](docs/plugins/analyst.md).
 
 ### 11. `context7` (опционально, `--context7`)
-MCP Context7 для актуальной документации библиотек и SDK. [Подробнее](docs/plugins.md#context7).
+MCP Context7 для актуальной документации библиотек и SDK. [Подробнее](docs/plugins/context7.md).
 
 ## Документация
+
 * [docs/index.md](docs/index.md) — навигационный индекс документации и ADR.
 * [docs/getting-started.md](docs/getting-started.md) — инициализация проекта и флаги.
-* [docs/plugins.md](docs/plugins.md) — карточки и контракты всех плагинов.
+* [docs/plugins.md](docs/plugins.md) — указатель страниц плагинов; детали каждого плагина — в `docs/plugins/<name>.md`.
 * [docs/orchestrator.md](docs/orchestrator.md) — контракт `ai-runner`.
 * [docs/workspace.md](docs/workspace.md) — концепция `.ai-workspace/`.
 * [docs/bin-scripts.md](docs/bin-scripts.md) — скрипты `bin/`.
